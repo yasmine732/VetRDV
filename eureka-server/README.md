@@ -5,7 +5,7 @@ Serveur Eureka du projet VetRDV.
 Depuis ce dossier, lancer :
 
 ```powershell
-mvn spring-boot:run
+..\mvnw.cmd spring-boot:run
 ```
 
 Puis ouvrir : http://localhost:8761
