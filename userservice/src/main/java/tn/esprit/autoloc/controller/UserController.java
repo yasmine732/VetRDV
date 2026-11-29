@@ -4,9 +4,12 @@ package tn.esprit.autoloc.controller;
 import tn.esprit.autoloc.dto.UserRequest;
 import tn.esprit.autoloc.dto.UserResponse;
 import tn.esprit.autoloc.dto.LoginRequest;
+import tn.esprit.autoloc.dto.LoginResponse;
 import tn.esprit.autoloc.entity.User;
 import tn.esprit.autoloc.service.UserService;
+import tn.esprit.autoloc.security.JwtService;
 
+import io.swagger.v3.oas.annotations.security.SecurityRequirement;
 import org.springframework.web.bind.annotation.*;
 
 import java.util.List;
@@ -14,15 +17,17 @@ import java.util.List;
 @RestController
 @RequestMapping("/api/users")
 @CrossOrigin(origins = "*")
+@SecurityRequirement(name = "bearerAuth")
 public class UserController {
 
     private final UserService userService;
+    private final JwtService jwtService;
 
-    public UserController(UserService userService) {
+    public UserController(UserService userService, JwtService jwtService) {
         this.userService = userService;
+        this.jwtService = jwtService;
     }
 
-    // Convertir User en UserResponse
     private UserResponse convertirEnResponse(User user) {
         return new UserResponse(
                 user.getId(),
@@ -32,20 +37,16 @@ public class UserController {
         );
     }
 
-    // Ajouter un utilisateur
     @PostMapping
     public UserResponse ajouterUser(@RequestBody UserRequest request) {
         User user = new User();
-
         user.setEmail(request.getEmail());
         user.setMotDePasse(request.getMotDePasse());
         user.setRole(request.getRole());
         user.setStatut(request.getStatut());
-
         return convertirEnResponse(userService.ajouterUser(user));
     }
 
-    // Afficher tous les utilisateurs
     @GetMapping
     public List<UserResponse> afficherUsers() {
         return userService.afficherUsers()
@@ -54,13 +55,11 @@ public class UserController {
                 .toList();
     }
 
-    // Afficher un utilisateur par ID
     @GetMapping("/{id}")
     public UserResponse afficherUser(@PathVariable Long id) {
         return convertirEnResponse(userService.afficherUser(id));
     }
 
-    // Modifier un utilisateur
     @PutMapping("/{id}")
     public UserResponse modifierUser(
             @PathVariable Long id,
@@ -75,22 +74,27 @@ public class UserController {
         return convertirEnResponse(userService.modifierUser(id, user));
     }
 
-    // Supprimer un utilisateur
     @DeleteMapping("/{id}")
     public String supprimerUser(@PathVariable Long id) {
         userService.supprimerUser(id);
         return "Utilisateur supprimé avec succès";
     }
 
-    // Login
     @PostMapping("/login")
-    public UserResponse login(@RequestBody LoginRequest request) {
-
+    public LoginResponse login(@RequestBody LoginRequest request) {
         User user = userService.login(
                 request.getEmail(),
                 request.getMotDePasse()
         );
 
-        return convertirEnResponse(user);
+        String token = jwtService.genererToken(user.getEmail());
+
+        return new LoginResponse(
+                token,
+                user.getId(),
+                user.getEmail(),
+                user.getRole(),
+                user.getStatut()
+        );
     }
 }
