@@ -1,0 +1,77 @@
+package com.vetrdv.notificationservice.services;
+
+import com.vetrdv.notificationservice.entities.Notification;
+import com.vetrdv.notificationservice.repositories.NotificationRepository;
+import lombok.RequiredArgsConstructor;
+import org.springframework.stereotype.Service;
+import org.springframework.http.HttpStatus;
+import org.springframework.web.server.ResponseStatusException;
+
+import java.util.List;
+
+@Service
+@RequiredArgsConstructor
+public class NotificationService {
+
+    private final NotificationRepository notificationRepository;
+
+    // CREATE : Ajouter une notification
+    public Notification addNotification(Notification notification) {
+        notification.setId(null);
+        return notificationRepository.save(notification);
+    }
+
+    // READ : Afficher toutes les notifications
+    public List<Notification> getAllNotifications() {
+        return notificationRepository.findAll();
+    }
+
+    // READ : Rechercher une notification par ID
+    public Notification getNotificationById(Long id) {
+        return notificationRepository.findById(id)
+                .orElseThrow(() -> new ResponseStatusException(
+                        HttpStatus.NOT_FOUND,
+                        "Notification introuvable"));
+    }
+
+    // READ : Notifications d'un utilisateur
+    public List<Notification> getNotificationsByUserId(Long userId) {
+        return notificationRepository.findByUserId(userId);
+    }
+
+    // READ : Notifications par statut
+    public List<Notification> getNotificationsByStatut(String statut) {
+        return notificationRepository.findByStatut(statut);
+    }
+
+    // UPDATE : Modifier une notification
+    public Notification updateNotification(Long id,
+                                           Notification notification) {
+
+        Notification existing = getNotificationById(id);
+
+        existing.setUserId(notification.getUserId());
+        existing.setTypeNotif(notification.getTypeNotif());
+        existing.setCanal(notification.getCanal());
+        existing.setContenu(notification.getContenu());
+        existing.setStatut(notification.getStatut());
+
+        return notificationRepository.save(existing);
+    }
+
+    // UPDATE : Marquer une notification comme lue
+    public Notification markAsRead(Long id) {
+
+        Notification notification = getNotificationById(id);
+
+        notification.setStatut("READ");
+
+        return notificationRepository.save(notification);
+    }
+
+    // DELETE : Supprimer une notification
+    public void deleteNotification(Long id) {
+        Notification notification = getNotificationById(id);
+        notificationRepository.delete(notification);
+    }
+}
