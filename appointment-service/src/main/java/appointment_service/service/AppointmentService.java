@@ -1,5 +1,9 @@
 package appointment_service.service;
 
+import appointment_service.client.AnimalClient;
+import appointment_service.client.AnimalDto;
+import appointment_service.client.SlotDto;
+import appointment_service.client.VetClient;
 import appointment_service.dto.AppointmentRequest;
 import appointment_service.dto.AppointmentResponse;
 import appointment_service.entity.Appointment;
@@ -11,6 +15,7 @@ import appointment_service.exception.ConflictException;
 import appointment_service.exception.ForbiddenException;
 import appointment_service.exception.ResourceNotFoundException;
 import appointment_service.repository.AppointmentRepository;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -27,22 +32,37 @@ public class AppointmentService {
 
     private final AppointmentRepository appointmentRepository;
     private final ApplicationEventPublisher eventPublisher;
+    private final AnimalClient animalClient;
+    private final VetClient vetClient;
+    private final boolean integrationEnabled;
 
     // Injection de dépendances par constructeur
     public AppointmentService(AppointmentRepository appointmentRepository,
-                              ApplicationEventPublisher eventPublisher) {
+                              ApplicationEventPublisher eventPublisher,
+                              AnimalClient animalClient,
+                              VetClient vetClient,
+                              @Value("${vetrdv.integration.enabled:true}") boolean integrationEnabled) {
         this.appointmentRepository = appointmentRepository;
         this.eventPublisher = eventPublisher;
+        this.animalClient = animalClient;
+        this.vetClient = vetClient;
+        this.integrationEnabled = integrationEnabled;
     }
 
     /**
      * Crée un rendez-vous avec le statut PENDING.
+     * Avant d'enregistrer, vérifie auprès des autres microservices (via Eureka) :
+     * l'animal existe et appartient au propriétaire (Animal Service),
+     * le vétérinaire existe et le créneau est à lui et libre (Vet Service).
+     * 404 / 409 si une vérification échoue, 503 si un service ne répond pas,
      * 409 si le créneau est déjà occupé par un rendez-vous non annulé.
      */
     @Transactional
     public AppointmentResponse create(AppointmentRequest request) {
-        // Intégration future : vérifier l'animal (GET /animals/{id} sur Animal Service)
-        // et le créneau (GET /vets/{id}/slots sur Vet Service) avant d'enregistrer.
+        if (integrationEnabled) {
+            verifierAnimal(request.animalId(), request.ownerId());
+            verifierCreneau(request.vetId(), request.slotId());
+        }
 
         if (appointmentRepository.existsBySlotIdAndStatutNot(request.slotId(), Statut.CANCELLED)) {
             throw new ConflictException("Le créneau " + request.slotId() + " est déjà réservé");
@@ -142,6 +162,33 @@ public class AppointmentService {
 
         if (role == Role.OWNER && nouveauStatut != Statut.CANCELLED) {
             throw new ForbiddenException("Un propriétaire (OWNER) peut seulement annuler un rendez-vous");
+        }
+    }
+
+    /** Animal Service : l'animal doit exister et appartenir au propriétaire du rendez-vous. */
+    private void verifierAnimal(Long animalId, Long ownerId) {
+        AnimalDto animal = animalClient.findAnimal(animalId);
+        if (animal == null) {
+            throw new ResourceNotFoundException("Animal introuvable avec l'id " + animalId + " (Animal Service)");
+        }
+        if (animal.ownerId() != null && !animal.ownerId().equals(ownerId)) {
+            throw new ConflictException("L'animal " + animalId + " n'appartient pas au propriétaire " + ownerId);
+        }
+    }
+
+    /** Vet Service : le vétérinaire doit exister, et le créneau doit être à lui et LIBRE. */
+    private void verifierCreneau(Long vetId, Long slotId) {
+        List<SlotDto> creneaux = vetClient.findSlotsOfVet(vetId);
+        if (creneaux == null) {
+            throw new ResourceNotFoundException("Vétérinaire introuvable avec l'id " + vetId + " (Vet Service)");
+        }
+        SlotDto creneau = creneaux.stream()
+                .filter(s -> slotId.equals(s.id()))
+                .findFirst()
+                .orElseThrow(() -> new ConflictException(
+                        "Le créneau " + slotId + " n'appartient pas au vétérinaire " + vetId));
+        if (creneau.statut() != null && !"LIBRE".equalsIgnoreCase(creneau.statut())) {
+            throw new ConflictException("Le créneau " + slotId + " n'est pas disponible (statut " + creneau.statut() + ")");
         }
     }
 

@@ -26,6 +26,9 @@ public class OpenApiConfig {
                         .description("Microservice de gestion des rendez-vous vétérinaires : création, consultation, "
                                 + "annulation logique et cycle de vie du statut (PENDING, CONFIRMED, CANCELLED, DONE).")
                         .contact(new Contact().name("Équipe Women in Tech — VetRDV")))
-                .servers(List.of(new Server().url("http://localhost:" + port).description("Local")));
+                .servers(List.of(
+                        // 1er serveur = l'API Gateway : le bouton Execute de Swagger passe par elle
+                        new Server().url("http://localhost:8090/api").description("API Gateway (8090)"),
+                        new Server().url("http://localhost:" + port).description("Acces direct au service")));
     }
 }
