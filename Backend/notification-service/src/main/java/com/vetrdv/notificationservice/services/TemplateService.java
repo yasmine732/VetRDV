@@ -35,7 +35,7 @@ public class TemplateService {
     }
 
     // READ : Rechercher un modèle par ID
-    public Template getTemplateById(Long id) {
+    public Template getTemplateById(String id) {
 
         return templateRepository.findById(id)
                 .orElseThrow(() -> new ResponseStatusException(
@@ -53,7 +53,7 @@ public class TemplateService {
     }
 
     // UPDATE : Modifier un modèle
-    public Template updateTemplate(Long id, Template template) {
+    public Template updateTemplate(String id, Template template) {
 
         Template existing = getTemplateById(id);
 
@@ -74,7 +74,7 @@ public class TemplateService {
     }
 
     // DELETE : Supprimer un modèle
-    public void deleteTemplate(Long id) {
+    public void deleteTemplate(String id) {
 
         Template template = getTemplateById(id);
 

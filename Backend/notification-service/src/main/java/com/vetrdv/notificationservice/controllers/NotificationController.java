@@ -6,6 +6,7 @@ import lombok.RequiredArgsConstructor;
 import org.springframework.http.HttpStatus;
 import org.springframework.web.bind.annotation.*;
 import jakarta.validation.Valid;
+
 import java.util.List;
 
 @RestController
@@ -38,7 +39,8 @@ public class NotificationController {
 
     // READ : Notification par ID
     @GetMapping("/{id}")
-    public Notification getNotificationById(@PathVariable Long id) {
+    public Notification getNotificationById(
+            @PathVariable String id) {
 
         return notificationService.getNotificationById(id);
     }
@@ -54,7 +56,7 @@ public class NotificationController {
     // UPDATE
     @PutMapping("/{id}")
     public Notification updateNotification(
-            @PathVariable Long id,
+            @PathVariable String id,
             @Valid @RequestBody Notification notification) {
 
         return notificationService.updateNotification(id, notification);
@@ -62,7 +64,7 @@ public class NotificationController {
 
     // Marquer une notification comme lue
     @PutMapping("/{id}/read")
-    public Notification markAsRead(@PathVariable Long id) {
+    public Notification markAsRead(@PathVariable String id) {
 
         return notificationService.markAsRead(id);
     }
@@ -70,7 +72,7 @@ public class NotificationController {
     // DELETE
     @DeleteMapping("/{id}")
     @ResponseStatus(HttpStatus.NO_CONTENT)
-    public void deleteNotification(@PathVariable Long id) {
+    public void deleteNotification(@PathVariable String id) {
 
         notificationService.deleteNotification(id);
     }

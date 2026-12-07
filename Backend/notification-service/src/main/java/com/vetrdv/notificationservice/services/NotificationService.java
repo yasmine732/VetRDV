@@ -8,6 +8,7 @@ import org.springframework.http.HttpStatus;
 import org.springframework.web.server.ResponseStatusException;
 
 import java.util.List;
+import java.time.LocalDateTime;
 
 @Service
 @RequiredArgsConstructor
@@ -17,7 +18,10 @@ public class NotificationService {
 
     // CREATE : Ajouter une notification
     public Notification addNotification(Notification notification) {
+
         notification.setId(null);
+        notification.setCreatedAt(LocalDateTime.now());
+
         return notificationRepository.save(notification);
     }
 
@@ -27,7 +31,8 @@ public class NotificationService {
     }
 
     // READ : Rechercher une notification par ID
-    public Notification getNotificationById(Long id) {
+    public Notification getNotificationById(String id) {
+
         return notificationRepository.findById(id)
                 .orElseThrow(() -> new ResponseStatusException(
                         HttpStatus.NOT_FOUND,
@@ -45,7 +50,7 @@ public class NotificationService {
     }
 
     // UPDATE : Modifier une notification
-    public Notification updateNotification(Long id,
+    public Notification updateNotification(String id,
                                            Notification notification) {
 
         Notification existing = getNotificationById(id);
@@ -60,7 +65,7 @@ public class NotificationService {
     }
 
     // UPDATE : Marquer une notification comme lue
-    public Notification markAsRead(Long id) {
+    public Notification markAsRead(String id) {
 
         Notification notification = getNotificationById(id);
 
@@ -70,8 +75,10 @@ public class NotificationService {
     }
 
     // DELETE : Supprimer une notification
-    public void deleteNotification(Long id) {
+    public void deleteNotification(String id) {
+
         Notification notification = getNotificationById(id);
+
         notificationRepository.delete(notification);
     }
 }
