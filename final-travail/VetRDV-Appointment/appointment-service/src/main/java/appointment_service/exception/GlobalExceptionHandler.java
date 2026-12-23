@@ -7,6 +7,8 @@ import org.slf4j.LoggerFactory;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.http.converter.HttpMessageNotReadableException;
+import org.springframework.dao.DuplicateKeyException;
+import org.springframework.dao.OptimisticLockingFailureException;
 import org.springframework.web.HttpRequestMethodNotSupportedException;
 import org.springframework.web.bind.MethodArgumentNotValidException;
 import org.springframework.web.bind.MissingServletRequestParameterException;
@@ -39,6 +41,11 @@ public class GlobalExceptionHandler {
         return build(HttpStatus.CONFLICT, ex.getMessage(), request, null);
     }
 
+    @ExceptionHandler({DuplicateKeyException.class, OptimisticLockingFailureException.class})
+    public ResponseEntity<ErrorResponse> handleMongoConflict(Exception ex,HttpServletRequest request) {
+        return build(HttpStatus.CONFLICT,"Le créneau est déjà réservé ou le rendez-vous a été modifié en parallèle",request,null);
+    }
+
     @ExceptionHandler(ForbiddenException.class)
     public ResponseEntity<ErrorResponse> handleForbidden(ForbiddenException ex, HttpServletRequest request) {
         return build(HttpStatus.FORBIDDEN, ex.getMessage(), request, null);
@@ -47,6 +54,20 @@ public class GlobalExceptionHandler {
     /** Un autre microservice (Animal, Vet) ne répond pas. */
     @ExceptionHandler(ServiceUnavailableException.class)
     public ResponseEntity<ErrorResponse> handleUnavailable(ServiceUnavailableException ex, HttpServletRequest request) {
+        return build(HttpStatus.SERVICE_UNAVAILABLE, ex.getMessage(), request, null);
+    }
+
+    /** Un autre microservice a répondu, mais son JSON ne correspond pas au DTO attendu (DecodeException). */
+    @ExceptionHandler({BadGatewayException.class, feign.codec.DecodeException.class})
+    public ResponseEntity<ErrorResponse> handleBadGateway(RuntimeException ex, HttpServletRequest request) {
+        log.warn("Réponse distante illisible sur {} : {}", request.getRequestURI(), ex.getMessage());
+        String message = ex instanceof BadGatewayException ? ex.getMessage() : "Réponse illisible d'un microservice distant";
+        return build(HttpStatus.BAD_GATEWAY, message, request, null);
+    }
+
+    /** Erreur 5xx d'un autre microservice, convertie par VetRdvErrorDecoder. */
+    @ExceptionHandler(RemoteServiceException.class)
+    public ResponseEntity<ErrorResponse> handleRemoteService(RemoteServiceException ex, HttpServletRequest request) {
         return build(HttpStatus.SERVICE_UNAVAILABLE, ex.getMessage(), request, null);
     }
 

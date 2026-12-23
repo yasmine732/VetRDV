@@ -20,33 +20,33 @@ public class AnimalController {
 
     // Ajouter un animal
     @PostMapping
-    public Animal ajouterAnimal(@RequestBody Animal animal) {
-        return animalService.ajouterAnimal(animal);
+    public Animal ajouterAnimal(@RequestBody Animal animal,@RequestHeader("X-User-Id") Long actorId,@RequestHeader("X-User-Role") String role) {
+        return animalService.ajouterAnimal(animal,actorId,role);
     }
 
     // Afficher tous les animaux
     @GetMapping
-    public List<Animal> afficherAnimaux() {
-        return animalService.afficherAnimaux();
+    public List<Animal> afficherAnimaux(@RequestHeader("X-User-Id") Long actorId,@RequestHeader("X-User-Role") String role) {
+        return animalService.afficherAnimaux(actorId,role);
     }
 
     // Afficher un animal par ID
     @GetMapping("/{id}")
-    public Optional<Animal> afficherAnimal(@PathVariable Long id) {
-        return animalService.afficherAnimal(id);
+    public Optional<Animal> afficherAnimal(@PathVariable Long id,@RequestHeader("X-User-Id") Long actorId,@RequestHeader("X-User-Role") String role) {
+        return animalService.afficherAnimal(id,actorId,role);
     }
 
     // Modifier un animal
     @PutMapping("/{id}")
     public Animal modifierAnimal(
             @PathVariable Long id,
-            @RequestBody Animal animal) {
-        return animalService.modifierAnimal(id, animal);
+            @RequestBody Animal animal,@RequestHeader("X-User-Id") Long actorId,@RequestHeader("X-User-Role") String role) {
+        return animalService.modifierAnimal(id, animal,actorId,role);
     }
 
     // Supprimer un animal
     @DeleteMapping("/{id}")
-    public void supprimerAnimal(@PathVariable Long id) {
-        animalService.supprimerAnimal(id);
+    public void supprimerAnimal(@PathVariable Long id,@RequestHeader("X-User-Id") Long actorId,@RequestHeader("X-User-Role") String role) {
+        animalService.supprimerAnimal(id,actorId,role);
     }
 }

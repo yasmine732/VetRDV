@@ -4,9 +4,12 @@ import appointment_service.client.AnimalClient;
 import appointment_service.client.AnimalDto;
 import appointment_service.client.SlotDto;
 import appointment_service.client.VetClient;
+import appointment_service.client.UserClient;
+import feign.FeignException;
 import appointment_service.dto.AppointmentRequest;
 import appointment_service.dto.AppointmentResponse;
 import appointment_service.entity.Appointment;
+import appointment_service.entity.SequenceCounter;
 import appointment_service.enums.Role;
 import appointment_service.enums.Statut;
 import appointment_service.event.AppointmentCancelledEvent;
@@ -17,8 +20,13 @@ import appointment_service.exception.ResourceNotFoundException;
 import appointment_service.repository.AppointmentRepository;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.ApplicationEventPublisher;
+import org.springframework.dao.DuplicateKeyException;
+import org.springframework.data.mongodb.core.FindAndModifyOptions;
+import org.springframework.data.mongodb.core.MongoTemplate;
+import org.springframework.data.mongodb.core.query.Criteria;
+import org.springframework.data.mongodb.core.query.Query;
+import org.springframework.data.mongodb.core.query.Update;
 import org.springframework.stereotype.Service;
-import org.springframework.transaction.annotation.Transactional;
 
 import java.util.List;
 import java.util.Locale;
@@ -35,17 +43,26 @@ public class AppointmentService {
     private final AnimalClient animalClient;
     private final VetClient vetClient;
     private final boolean integrationEnabled;
+    private final MongoTemplate mongoTemplate;
+    private final UserClient userClient;
+    private final String internalApiKey;
 
     // Injection de dépendances par constructeur
     public AppointmentService(AppointmentRepository appointmentRepository,
                               ApplicationEventPublisher eventPublisher,
                               AnimalClient animalClient,
                               VetClient vetClient,
+                              MongoTemplate mongoTemplate,
+                              UserClient userClient,
+                              @Value("${internal.api.key}") String internalApiKey,
                               @Value("${vetrdv.integration.enabled:true}") boolean integrationEnabled) {
         this.appointmentRepository = appointmentRepository;
         this.eventPublisher = eventPublisher;
         this.animalClient = animalClient;
         this.vetClient = vetClient;
+        this.mongoTemplate = mongoTemplate;
+        this.userClient = userClient;
+        this.internalApiKey = internalApiKey;
         this.integrationEnabled = integrationEnabled;
     }
 
@@ -57,9 +74,10 @@ public class AppointmentService {
      * 404 / 409 si une vérification échoue, 503 si un service ne répond pas,
      * 409 si le créneau est déjà occupé par un rendez-vous non annulé.
      */
-    @Transactional
-    public AppointmentResponse create(AppointmentRequest request) {
+    public AppointmentResponse create(AppointmentRequest request,Long authenticatedUserId) {
+        if (!java.util.Objects.equals(request.ownerId(), authenticatedUserId)) throw new ForbiddenException("ownerId doit correspondre à l'utilisateur authentifié");
         if (integrationEnabled) {
+            verifierProprietaire(request.ownerId());
             verifierAnimal(request.animalId(), request.ownerId());
             verifierCreneau(request.vetId(), request.slotId());
         }
@@ -75,29 +93,46 @@ public class AppointmentService {
         appointment.setSlotId(request.slotId());
         appointment.setMotif(request.motif().trim());
         appointment.setStatut(Statut.PENDING);
+        appointment.setId(nextId());
+        appointment.setReservedSlotId(request.slotId());
 
-        return AppointmentResponse.fromEntity(appointmentRepository.save(appointment));
+        try {
+            return AppointmentResponse.fromEntity(appointmentRepository.insert(appointment));
+        } catch (DuplicateKeyException exception) {
+            throw new ConflictException("Le créneau " + request.slotId() + " est déjà réservé");
+        }
     }
 
-    @Transactional(readOnly = true)
-    public AppointmentResponse getById(Long id) {
-        return AppointmentResponse.fromEntity(findOrThrow(id));
+    public AppointmentResponse getById(Long id,String role,Long actorId) {
+        Appointment appointment=findOrThrow(id);verifierLecture(appointment,role,actorId);
+        return AppointmentResponse.fromEntity(appointment);
     }
 
-    @Transactional(readOnly = true)
-    public List<AppointmentResponse> getByVetId(Long vetId) {
+    public List<AppointmentResponse> getByVetId(Long vetId,Long actorId,String role) {
+        if("VET".equals(role))verifierVeterinaire(vetId,actorId);
         return appointmentRepository.findByVetIdOrderByIdAsc(vetId).stream()
                 .map(AppointmentResponse::fromEntity)
                 .toList();
     }
 
+    public List<AppointmentResponse> getByOwnerId(Long ownerId) {
+        return appointmentRepository.findByOwnerIdOrderByIdAsc(ownerId).stream().map(AppointmentResponse::fromEntity).toList();
+    }
+
+    private void verifierLecture(Appointment appointment,String role,Long actorId){
+        if("ADMIN".equals(role)||"OWNER".equals(role)&&java.util.Objects.equals(appointment.getOwnerId(),actorId))return;
+        if("VET".equals(role)){verifierVeterinaire(appointment.getVetId(),actorId);return;}
+        throw new ForbiddenException("Accès interdit à ce rendez-vous");
+    }
+    private void verifierVeterinaire(Long vetId,Long actorId){try{VetClient.VetDto vet=vetClient.findVet(vetId);if(vet==null||!java.util.Objects.equals(vet.userId(),actorId))throw new ForbiddenException("Ce rendez-vous n'est pas affecté à votre compte vétérinaire");}catch(feign.codec.DecodeException e){throw new appointment_service.exception.BadGatewayException("Réponse illisible de Vet Service");}catch(FeignException e){throw new appointment_service.exception.ServiceUnavailableException("Vet Service indisponible pour vérifier l'accès");}}
+
     /**
      * Annulation logique : le statut passe à CANCELLED, la ligne reste en base.
      * 409 si le rendez-vous est déjà annulé ou déjà terminé.
      */
-    @Transactional
-    public AppointmentResponse cancel(Long id) {
+    public AppointmentResponse cancel(Long id,String roleHeader,Long actorId) {
         Appointment appointment = findOrThrow(id);
+        verifierAutorisation(appointment,roleHeader,actorId,Statut.CANCELLED);
         Statut actuel = appointment.getStatut();
 
         if (actuel == Statut.CANCELLED) {
@@ -116,11 +151,9 @@ public class AppointmentService {
      * @param roleHeader valeur de l'en-tête X-User-Role (peut être null tant que l'API Gateway n'existe pas).
      *                   Un OWNER peut seulement annuler ; VET et ADMIN peuvent tout faire. Sinon 403.
      */
-    @Transactional
-    public AppointmentResponse updateStatus(Long id, Statut nouveauStatut, String roleHeader) {
-        checkRoleCanChangeStatus(roleHeader, nouveauStatut);
-
+    public AppointmentResponse updateStatus(Long id, Statut nouveauStatut, String roleHeader,Long actorId) {
         Appointment appointment = findOrThrow(id);
+        verifierAutorisation(appointment,roleHeader,actorId,nouveauStatut);
         Statut actuel = appointment.getStatut();
 
         if (!actuel.peutPasserA(nouveauStatut)) {
@@ -135,6 +168,7 @@ public class AppointmentService {
 
     private AppointmentResponse applyStatus(Appointment appointment, Statut nouveauStatut) {
         appointment.setStatut(nouveauStatut);
+        appointment.setReservedSlotId(nouveauStatut == Statut.CANCELLED ? null : appointment.getSlotId());
         Appointment saved = appointmentRepository.save(appointment);
 
         if (nouveauStatut == Statut.CONFIRMED) {
@@ -148,11 +182,8 @@ public class AppointmentService {
         return AppointmentResponse.fromEntity(saved);
     }
 
-    private void checkRoleCanChangeStatus(String roleHeader, Statut nouveauStatut) {
-        if (roleHeader == null || roleHeader.isBlank()) {
-            return; // pas encore de Gateway : aucun contrôle de rôle
-        }
-
+    private void verifierAutorisation(Appointment appointment,String roleHeader,Long actorId,Statut nouveauStatut) {
+        if(roleHeader==null||roleHeader.isBlank())throw new ForbiddenException("Authentification requise");
         Role role;
         try {
             role = Role.valueOf(roleHeader.trim().toUpperCase(Locale.ROOT));
@@ -160,19 +191,44 @@ public class AppointmentService {
             throw new ForbiddenException("Rôle inconnu : " + roleHeader);
         }
 
-        if (role == Role.OWNER && nouveauStatut != Statut.CANCELLED) {
+        if(role==Role.ADMIN)return;
+        if (role == Role.OWNER && nouveauStatut == Statut.CANCELLED && java.util.Objects.equals(appointment.getOwnerId(),actorId)) return;
+        if(role==Role.VET){
+            try{
+                VetClient.VetDto vet=vetClient.findVet(appointment.getVetId());
+                UserClient.UserDto user=vet==null?null:userClient.findUserChecked(actorId,internalApiKey);
+                if(vet!=null&&java.util.Objects.equals(vet.userId(),actorId)&&user!=null&&"VET".equals(user.role())&&(user.statut()==null||"ACTIVE".equalsIgnoreCase(user.statut())||"ACTIF".equalsIgnoreCase(user.statut())))return;
+            }catch(feign.codec.DecodeException e){throw new appointment_service.exception.BadGatewayException("Réponse illisible de Vet/User Service");}catch(FeignException e){throw new appointment_service.exception.ServiceUnavailableException("Vet/User Service est indisponible pour vérifier l'autorisation");}
+        }
+        if (role == Role.OWNER) {
             throw new ForbiddenException("Un propriétaire (OWNER) peut seulement annuler un rendez-vous");
         }
+        throw new ForbiddenException("Utilisateur non autorisé à modifier ce rendez-vous");
     }
 
     /** Animal Service : l'animal doit exister et appartenir au propriétaire du rendez-vous. */
     private void verifierAnimal(Long animalId, Long ownerId) {
-        AnimalDto animal = animalClient.findAnimal(animalId);
+        AnimalDto animal = animalClient.findAnimalChecked(animalId,ownerId);
         if (animal == null) {
             throw new ResourceNotFoundException("Animal introuvable avec l'id " + animalId + " (Animal Service)");
         }
         if (animal.ownerId() != null && !animal.ownerId().equals(ownerId)) {
             throw new ConflictException("L'animal " + animalId + " n'appartient pas au propriétaire " + ownerId);
+        }
+    }
+
+    private void verifierProprietaire(Long ownerId) {
+        try {
+            UserClient.UserDto user = userClient.findUserChecked(ownerId, internalApiKey);
+            if (user == null) throw new ResourceNotFoundException("Propriétaire introuvable avec l'id " + ownerId);
+            if (!"OWNER".equals(user.role()) || (user.statut() != null && !"ACTIVE".equalsIgnoreCase(user.statut())
+                    && !"ACTIF".equalsIgnoreCase(user.statut()))) {
+                throw new ForbiddenException("Un compte OWNER actif est requis pour réserver");
+            }
+        } catch (feign.codec.DecodeException exception) {
+            throw new appointment_service.exception.BadGatewayException("Réponse illisible de User Service pour le propriétaire " + ownerId);
+        } catch (FeignException exception) {
+            throw new appointment_service.exception.ServiceUnavailableException("User Service est indisponible : impossible de vérifier le propriétaire");
         }
     }
 
@@ -195,5 +251,20 @@ public class AppointmentService {
     private Appointment findOrThrow(Long id) {
         return appointmentRepository.findById(id)
                 .orElseThrow(() -> new ResourceNotFoundException("Rendez-vous introuvable avec l'id " + id));
+    }
+
+    private Long nextId() {
+        Query query = Query.query(Criteria.where("_id").is("appointments"));
+        Update update = new Update().inc("sequence", 1);
+        try {
+            SequenceCounter counter = mongoTemplate.findAndModify(query, update,
+                    FindAndModifyOptions.options().upsert(true).returnNew(true), SequenceCounter.class);
+            return counter.getSequence();
+        } catch (DuplicateKeyException firstInsertRace) {
+            SequenceCounter counter = mongoTemplate.findAndModify(query, update,
+                    FindAndModifyOptions.options().returnNew(true), SequenceCounter.class);
+            if (counter == null) throw firstInsertRace;
+            return counter.getSequence();
+        }
     }
 }

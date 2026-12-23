@@ -1,0 +1,1066 @@
+{
+  "info": {
+    "name": "VetRDV — intégration locale",
+    "description": "Parcours d'intégration via l'API Gateway. Configurez les variables puis utilisez l'ordre de lancement documenté dans FINALISATION-ARCHITECTURE.md.",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "variable": [
+    {
+      "key": "baseUrl",
+      "value": "http://localhost:8090"
+    },
+    {
+      "key": "jwt",
+      "value": ""
+    },
+    {
+      "key": "vetJwt",
+      "value": ""
+    },
+    {
+      "key": "adminJwt",
+      "value": ""
+    },
+    {
+      "key": "adminEmail",
+      "value": "admin@example.invalid"
+    },
+    {
+      "key": "adminPassword",
+      "value": "SET_LOCALLY"
+    },
+    {
+      "key": "vetEmail",
+      "value": "vet@example.test"
+    },
+    {
+      "key": "vetPassword",
+      "value": "SET_LOCALLY"
+    },
+    {
+      "key": "vetUserId",
+      "value": ""
+    },
+    {
+      "key": "email",
+      "value": "owner@example.test"
+    },
+    {
+      "key": "password",
+      "value": "ChangeThisLocalPassword123!"
+    },
+    {
+      "key": "ownerId",
+      "value": "1"
+    },
+    {
+      "key": "animalId",
+      "value": "1"
+    },
+    {
+      "key": "vetId",
+      "value": "1"
+    },
+    {
+      "key": "slotId",
+      "value": "1"
+    },
+    {
+      "key": "appointmentId",
+      "value": "1"
+    },
+    {
+      "key": "emergencyId",
+      "value": "1"
+    },
+    {
+      "key": "notificationId",
+      "value": ""
+    },
+    {
+      "key": "clinicId",
+      "value": "1"
+    },
+    {
+      "key": "medicalRecordId",
+      "value": "1"
+    },
+    {
+      "key": "templateId",
+      "value": ""
+    }
+  ],
+  "item": [
+    {
+      "name": "01 — Authentification",
+      "item": [
+        {
+          "name": "Créer un compte Owner (si nécessaire)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"email\": \"{{email}}\",\n  \"motDePasse\": \"{{password}}\",\n  \"role\": \"OWNER\",\n  \"statut\": \"ACTIVE\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": "{{baseUrl}}/api/users"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('Création Owner : 2xx', function () { pm.expect(pm.response.code).to.be.oneOf([200, 201]); });",
+                  "var body=pm.response.json(); if(body.id)pm.collectionVariables.set('ownerId',body.id);"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Login — stocke JWT, userId et rôle",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"email\": \"{{email}}\",\n  \"motDePasse\": \"{{password}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": "{{baseUrl}}/api/users/login"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('Login réussi', function () { pm.response.to.have.status(200); });",
+                  "var body=pm.response.json(); pm.collectionVariables.set('jwt',body.token); pm.collectionVariables.set('ownerId',body.id); pm.collectionVariables.set('email',body.email);"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Login ADMIN (hash BCrypt bootstrap requis)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"email\": \"{{adminEmail}}\",\n  \"motDePasse\": \"{{adminPassword}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": "{{baseUrl}}/api/users/login"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('Login ADMIN réussi', function () { pm.response.to.have.status(200); });",
+                  "pm.collectionVariables.set('adminJwt',pm.response.json().token);"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Créer compte VET (ADMIN requis)",
+          "request": {
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{adminJwt}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"email\": \"{{vetEmail}}\",\n  \"motDePasse\": \"{{vetPassword}}\",\n  \"role\": \"VET\",\n  \"statut\": \"ACTIVE\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": "{{baseUrl}}/api/users/admin"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('Compte VET créé', function () { pm.expect(pm.response.code).to.be.oneOf([200,201]); });",
+                  "pm.collectionVariables.set('vetUserId',pm.response.json().id);"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Login VET",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"email\": \"{{vetEmail}}\",\n  \"motDePasse\": \"{{vetPassword}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": "{{baseUrl}}/api/users/login"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('Login VET réussi', function () { pm.response.to.have.status(200); });",
+                  "pm.collectionVariables.set('vetJwt',pm.response.json().token);"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Compte courant — nécessite JWT",
+          "request": {
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{jwt}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "method": "GET",
+            "url": "{{baseUrl}}/api/users/{{ownerId}}"
+          }
+        }
+      ]
+    },
+    {
+      "name": "02 — Animal",
+      "item": [
+        {
+          "name": "Créer animal pour moi",
+          "request": {
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{jwt}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"nom\": \"Rex\",\n  \"espece\": \"CHIEN\",\n  \"race\": \"Berger\",\n  \"dateNaissance\": \"2022-05-01\",\n  \"ownerId\": {{ownerId}}\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": "{{baseUrl}}/api/animals"
+          }
+        },
+        {
+          "name": "Lister mes animaux",
+          "request": {
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{jwt}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "method": "GET",
+            "url": "{{baseUrl}}/api/animals"
+          }
+        },
+        {
+          "name": "Consulter animal",
+          "request": {
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{jwt}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "method": "GET",
+            "url": "{{baseUrl}}/api/animals/{{animalId}}"
+          }
+        },
+        {
+          "name": "Modifier animal",
+          "request": {
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{jwt}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "method": "PUT",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"nom\": \"Rex\",\n  \"espece\": \"CHIEN\",\n  \"race\": \"Berger\",\n  \"dateNaissance\": \"2022-05-01\",\n  \"ownerId\": {{ownerId}}\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": "{{baseUrl}}/api/animals/{{animalId}}"
+          }
+        }
+      ]
+    },
+    {
+      "name": "03 — Vet (token VET/ADMIN requis pour écrire)",
+      "item": [
+        {
+          "name": "Lister cliniques",
+          "request": {
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{jwt}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "method": "GET",
+            "url": "{{baseUrl}}/api/clinics"
+          }
+        },
+        {
+          "name": "Créer clinique (ADMIN/VET)",
+          "request": {
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{adminJwt}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"nom\": \"Clinique VetRDV\",\n  \"adresse\": \"1 rue du Parc\",\n  \"ville\": \"Tunis\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": "{{baseUrl}}/api/clinics"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "if(pm.response.code===201||pm.response.code===200)pm.collectionVariables.set('clinicId',pm.response.json().id);"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Lister vétérinaires",
+          "request": {
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{jwt}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "method": "GET",
+            "url": "{{baseUrl}}/api/vets"
+          }
+        },
+        {
+          "name": "Créer vétérinaire (ADMIN/VET)",
+          "request": {
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{adminJwt}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"userId\": {{vetUserId}},\n  \"nom\": \"Dr VetRDV\",\n  \"specialite\": \"Médecine générale\",\n  \"clinicId\": {{clinicId}}\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": "{{baseUrl}}/api/vets"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "if(pm.response.code===201||pm.response.code===200)pm.collectionVariables.set('vetId',pm.response.json().id);"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Créer créneau (VET/ADMIN)",
+          "request": {
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{adminJwt}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"debut\": \"2027-01-10T09:00:00\",\n  \"fin\": \"2027-01-10T09:30:00\",\n  \"statut\": \"LIBRE\",\n  \"vetId\": {{vetId}}\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": "{{baseUrl}}/api/slots"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "if(pm.response.code===201||pm.response.code===200)pm.collectionVariables.set('slotId',pm.response.json().id);"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "04 — MedicalRecord (token VET/ADMIN; owner lit son dossier animal)",
+      "item": [
+        {
+          "name": "Créer dossier animal (VET/ADMIN)",
+          "request": {
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{vetJwt}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"animalId\": {{animalId}},\n  \"allergies\": \"Aucune connue\",\n  \"medicalHistory\": \"\",\n  \"notes\": \"\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": "{{baseUrl}}/api/medical-records"
+          }
+        },
+        {
+          "name": "Lire dossier par animal",
+          "request": {
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{jwt}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "method": "GET",
+            "url": "{{baseUrl}}/api/medical-records/animal/{{animalId}}"
+          }
+        },
+        {
+          "name": "Lister consultations (VET/ADMIN)",
+          "request": {
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{vetJwt}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "method": "GET",
+            "url": "{{baseUrl}}/api/consultations"
+          }
+        }
+      ]
+    },
+    {
+      "name": "05 — Notification (destinataire propriétaire vérifié)",
+      "item": [
+        {
+          "name": "Créer notification in-app",
+          "request": {
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{jwt}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"userId\": {{ownerId}},\n  \"typeNotif\": \"RAPPEL\",\n  \"canal\": \"IN_APP\",\n  \"contenu\": \"Rappel de rendez-vous\",\n  \"statut\": \"PENDING\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": "{{baseUrl}}/api/notifications"
+          }
+        },
+        {
+          "name": "Mes notifications",
+          "request": {
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{jwt}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "method": "GET",
+            "url": "{{baseUrl}}/api/notifications"
+          }
+        },
+        {
+          "name": "Créer template (VET/ADMIN)",
+          "request": {
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{vetJwt}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"code\": \"RAPPEL_RDV\",\n  \"sujet\": \"Rappel de rendez-vous\",\n  \"corps\": \"Votre rendez-vous vétérinaire approche.\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": "{{baseUrl}}/api/templates"
+          }
+        }
+      ]
+    },
+    {
+      "name": "06 — Appointment",
+      "item": [
+        {
+          "name": "Créer rendez-vous",
+          "request": {
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{jwt}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"ownerId\": {{ownerId}},\n  \"animalId\": {{animalId}},\n  \"vetId\": {{vetId}},\n  \"slotId\": {{slotId}},\n  \"motif\": \"Consultation vétérinaire\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": "{{baseUrl}}/api/appointments"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('Rendez-vous créé', function () { pm.response.to.have.status(201); });",
+                  "pm.collectionVariables.set('appointmentId',pm.response.json().id);"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Lister mes rendez-vous",
+          "request": {
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{jwt}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "method": "GET",
+            "url": "{{baseUrl}}/api/appointments"
+          }
+        },
+        {
+          "name": "Annuler rendez-vous",
+          "request": {
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{jwt}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "method": "PUT",
+            "url": "{{baseUrl}}/api/appointments/{{appointmentId}}/cancel"
+          }
+        }
+      ]
+    },
+    {
+      "name": "07 — Emergency (Owner puis VET)",
+      "item": [
+        {
+          "name": "Déclarer urgence",
+          "request": {
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{jwt}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"ownerId\": {{ownerId}},\n  \"animalId\": {{animalId}},\n  \"description\": \"État préoccupant, demande de prise en charge\",\n  \"symptoms\": \"À renseigner par le propriétaire\",\n  \"location\": \"Adresse communiquée au vétérinaire\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": "{{baseUrl}}/api/emergencies"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('Urgence créée', function () { pm.response.to.have.status(201); });",
+                  "pm.collectionVariables.set('emergencyId',pm.response.json().id);"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Lister urgences de mon compte",
+          "request": {
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{jwt}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "method": "GET",
+            "url": "{{baseUrl}}/api/emergencies"
+          }
+        },
+        {
+          "name": "Assigner urgence (token VET affecté)",
+          "request": {
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{vetJwt}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "method": "PUT",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"vetId\": {{vetId}},\n  \"slotId\": {{slotId}}\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": "{{baseUrl}}/api/emergencies/{{emergencyId}}/assign"
+          }
+        },
+        {
+          "name": "Valider priorité (token VET)",
+          "request": {
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{vetJwt}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "method": "PUT",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"priority\": \"HIGH\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": "{{baseUrl}}/api/emergencies/{{emergencyId}}/priority"
+          }
+        },
+        {
+          "name": "Passer IN_PROGRESS (token VET)",
+          "request": {
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{vetJwt}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "method": "PUT",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"status\": \"IN_PROGRESS\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": "{{baseUrl}}/api/emergencies/{{emergencyId}}/status"
+          }
+        },
+        {
+          "name": "Consulter historique médical (token VET)",
+          "request": {
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{vetJwt}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "method": "GET",
+            "url": "{{baseUrl}}/api/emergencies/{{emergencyId}}/medical-history"
+          }
+        },
+        {
+          "name": "Résoudre urgence (token VET)",
+          "request": {
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{vetJwt}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "method": "PUT",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"status\": \"RESOLVED\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": "{{baseUrl}}/api/emergencies/{{emergencyId}}/status"
+          }
+        },
+        {
+          "name": "Annuler urgence (owner seulement si PENDING)",
+          "request": {
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{jwt}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "method": "PUT",
+            "url": "{{baseUrl}}/api/emergencies/{{emergencyId}}/cancel"
+          }
+        }
+      ]
+    },
+    {
+      "name": "08 — Swagger et Actuator local",
+      "item": [
+        {
+          "name": "Swagger central",
+          "request": {
+            "method": "GET",
+            "url": "{{baseUrl}}/swagger-ui.html"
+          }
+        },
+        {
+          "name": "Eureka",
+          "request": {
+            "method": "GET",
+            "url": "http://localhost:8761"
+          }
+        },
+        {
+          "name": "Appointment Health direct",
+          "request": {
+            "method": "GET",
+            "url": "http://localhost:8082/actuator/health"
+          }
+        },
+        {
+          "name": "Notification Health direct",
+          "request": {
+            "method": "GET",
+            "url": "http://localhost:8086/actuator/health"
+          }
+        },
+        {
+          "name": "Emergency Health direct",
+          "request": {
+            "method": "GET",
+            "url": "http://localhost:8088/actuator/health"
+          }
+        }
+      ]
+    }
+  ]
+}

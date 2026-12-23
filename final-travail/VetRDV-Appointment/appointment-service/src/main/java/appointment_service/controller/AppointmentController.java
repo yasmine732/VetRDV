@@ -80,8 +80,8 @@ public class AppointmentController {
                                     {"timestamp": "2026-11-28T10:15:30", "status": 409, "error": "Conflict",
                                      "message": "Le créneau 10 est déjà réservé", "path": "/appointments", "details": null}""")))
     })
-    public ResponseEntity<AppointmentResponse> create(@Valid @RequestBody AppointmentRequest request) {
-        AppointmentResponse created = appointmentService.create(request);
+    public ResponseEntity<AppointmentResponse> create(@Valid @RequestBody AppointmentRequest request,@RequestHeader("X-User-Id") Long actorId) {
+        AppointmentResponse created = appointmentService.create(request,actorId);
         URI location = ServletUriComponentsBuilder.fromCurrentRequest()
                 .path("/{id}").buildAndExpand(created.id()).toUri();
         return ResponseEntity.created(location).body(created);
@@ -102,8 +102,9 @@ public class AppointmentController {
     })
     public AppointmentResponse getById(
             @Parameter(description = "Identifiant du rendez-vous", example = "1")
-            @PathVariable @Positive(message = "id doit être un nombre positif") Long id) {
-        return appointmentService.getById(id);
+            @PathVariable @Positive(message = "id doit être un nombre positif") Long id,
+            @RequestHeader("X-User-Role") String role,@RequestHeader("X-User-Id") Long actorId) {
+        return appointmentService.getById(id,role,actorId);
     }
 
     // ---------- C. Consulter les rendez-vous d'un vétérinaire ----------
@@ -119,8 +120,13 @@ public class AppointmentController {
     })
     public List<AppointmentResponse> getByVetId(
             @Parameter(description = "Identifiant du vétérinaire", example = "2", required = true)
-            @RequestParam @Positive(message = "vetId doit être un nombre positif") Long vetId) {
-        return appointmentService.getByVetId(vetId);
+            @RequestParam(required=false) @Positive(message = "vetId doit être un nombre positif") Long vetId,
+            @RequestParam(required=false) @Positive(message = "ownerId doit être un nombre positif") Long ownerId,
+            @RequestHeader("X-User-Id") Long actorId,@RequestHeader("X-User-Role") String role) {
+        if("OWNER".equals(role))return appointmentService.getByOwnerId(actorId);
+        if("ADMIN".equals(role)){if(ownerId!=null)return appointmentService.getByOwnerId(ownerId);if(vetId!=null)return appointmentService.getByVetId(vetId,actorId,role);}
+        if("VET".equals(role)){if(vetId==null)throw new appointment_service.exception.ForbiddenException("vetId requis");return appointmentService.getByVetId(vetId,actorId,role);}
+        throw new appointment_service.exception.ForbiddenException("vetId ou ownerId requis");
     }
 
     // ---------- D. Annuler un rendez-vous ----------
@@ -145,8 +151,9 @@ public class AppointmentController {
     })
     public AppointmentResponse cancel(
             @Parameter(description = "Identifiant du rendez-vous", example = "1")
-            @PathVariable @Positive(message = "id doit être un nombre positif") Long id) {
-        return appointmentService.cancel(id);
+            @PathVariable @Positive(message = "id doit être un nombre positif") Long id,
+            @RequestHeader("X-User-Role") String role,@RequestHeader("X-User-Id") Long actorId) {
+        return appointmentService.cancel(id,role,actorId);
     }
 
     // ---------- E. Modifier le statut ----------
@@ -190,7 +197,7 @@ public class AppointmentController {
             @Valid @RequestBody StatusUpdateRequest request,
             @Parameter(in = ParameterIn.HEADER, description = "Rôle de l'appelant, transmis plus tard par l'API Gateway "
                     + "(OWNER, VET ou ADMIN). Optionnel pour l'instant.", example = "VET")
-            @RequestHeader(value = "X-User-Role", required = false) String role) {
-        return appointmentService.updateStatus(id, request.statut(), role);
+            @RequestHeader("X-User-Role") String role,@RequestHeader("X-User-Id") Long actorId) {
+        return appointmentService.updateStatus(id, request.statut(), role, actorId);
     }
 }

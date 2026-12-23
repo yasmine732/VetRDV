@@ -29,16 +29,7 @@ public class InternalUserController {
             @RequestHeader(value = "X-Internal-API-Key",
                     required = false) String apiKey) {
 
-        // Verification de la cle interne
-        if (apiKey == null || internalApiKey.isBlank()
-                || !MessageDigest.isEqual(
-                internalApiKey.getBytes(StandardCharsets.UTF_8),
-                apiKey.getBytes(StandardCharsets.UTF_8))) {
-
-            throw new ResponseStatusException(
-                    HttpStatus.UNAUTHORIZED,
-                    "Cle interne invalide");
-        }
+        verifierCle(apiKey);
 
         // Recherche de l'utilisateur
         return userRepository.findById(id)
@@ -46,5 +37,23 @@ public class InternalUserController {
                 .orElseThrow(() -> new ResponseStatusException(
                         HttpStatus.NOT_FOUND,
                         "Utilisateur introuvable"));
+    }
+
+    @GetMapping("/{id}")
+    public Map<String, Object> getUser(
+            @PathVariable("id") Long id,
+            @RequestHeader(value = "X-Internal-API-Key", required = false) String apiKey) {
+        verifierCle(apiKey);
+        return userRepository.findById(id)
+                .map(user -> Map.<String, Object>of("id", user.getId(), "email", user.getEmail(),
+                        "role", user.getRole().name(), "statut", user.getStatut()))
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Utilisateur introuvable"));
+    }
+
+    private void verifierCle(String apiKey) {
+        if (apiKey == null || internalApiKey.isBlank()
+                || !MessageDigest.isEqual(internalApiKey.getBytes(StandardCharsets.UTF_8), apiKey.getBytes(StandardCharsets.UTF_8))) {
+            throw new ResponseStatusException(HttpStatus.UNAUTHORIZED, "Cle interne invalide");
+        }
     }
 }

@@ -1,0 +1,18 @@
+# Compilation Maven
+target/
+
+# IntelliJ
+.idea/
+*.iml
+
+# Logs de demarrage locaux
+*.log
+.vet-startup-logs/
+
+# Sauvegardes locales (avant migrations et modifications)
+.backup-avant-keycloak-feign/
+.merge-backup-before-mongodb/
+.migration-backup-before-postgresql/
+
+# Lanceur local (chemin du JDK propre a ce PC)
+final-travail/demarrer-local.bat

@@ -6,6 +6,7 @@ import lombok.RequiredArgsConstructor;
 import org.springframework.http.HttpStatus;
 import org.springframework.web.bind.annotation.*;
 import jakarta.validation.Valid;
+
 import java.util.List;
 
 @RestController
@@ -24,23 +25,25 @@ public class TemplateController {
         return templateService.addTemplate(template);
     }
 
-    // READ : Tous les templates
+    // READ : Tous les modèles
     @GetMapping
     public List<Template> getAllTemplates() {
 
         return templateService.getAllTemplates();
     }
 
-    // READ : Template par ID
+    // READ : Modèle par ID
     @GetMapping("/{id}")
-    public Template getTemplateById(@PathVariable Long id) {
+    public Template getTemplateById(
+            @PathVariable String id) {
 
         return templateService.getTemplateById(id);
     }
 
-    // READ : Template par code
+    // READ : Modèle par code
     @GetMapping("/code/{code}")
-    public Template getTemplateByCode(@PathVariable String code) {
+    public Template getTemplateByCode(
+            @PathVariable String code) {
 
         return templateService.getTemplateByCode(code);
     }
@@ -48,7 +51,7 @@ public class TemplateController {
     // UPDATE
     @PutMapping("/{id}")
     public Template updateTemplate(
-            @PathVariable Long id,
+            @PathVariable String id,
             @Valid @RequestBody Template template) {
 
         return templateService.updateTemplate(id, template);
@@ -57,7 +60,7 @@ public class TemplateController {
     // DELETE
     @DeleteMapping("/{id}")
     @ResponseStatus(HttpStatus.NO_CONTENT)
-    public void deleteTemplate(@PathVariable Long id) {
+    public void deleteTemplate(@PathVariable String id) {
 
         templateService.deleteTemplate(id);
     }

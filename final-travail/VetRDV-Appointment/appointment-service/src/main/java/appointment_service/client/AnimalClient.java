@@ -1,34 +1,12 @@
 package appointment_service.client;
-
 import appointment_service.exception.ServiceUnavailableException;
-import org.springframework.beans.factory.annotation.Value;
-import org.springframework.cloud.client.loadbalancer.LoadBalanced;
-import org.springframework.stereotype.Component;
-import org.springframework.web.client.HttpClientErrorException;
-import org.springframework.web.client.RestClient;
-
-/**
- * Appel REST vers Animal Service (nom Eureka : "animals").
- * GET /animals/{id} renvoie l'animal, ou un corps vide (null) s'il n'existe pas.
- */
-@Component
-public class AnimalClient {
-
-    private final RestClient restClient;
-
-    public AnimalClient(@LoadBalanced RestClient.Builder builder,
-                        @Value("${vetrdv.services.animal:http://animals}") String baseUrl) {
-        this.restClient = builder.baseUrl(baseUrl).build();
-    }
-
-    /** @return l'animal, ou null s'il n'existe pas. */
-    public AnimalDto findAnimal(Long animalId) {
-        try {
-            return restClient.get().uri("/animals/{id}", animalId).retrieve().body(AnimalDto.class);
-        } catch (HttpClientErrorException.NotFound e) {
-            return null;
-        } catch (RuntimeException e) {
-            throw new ServiceUnavailableException("Animal Service est indisponible : impossible de verifier l'animal " + animalId);
-        }
-    }
+import feign.FeignException;
+import org.springframework.cloud.openfeign.FeignClient;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.RequestHeader;
+@FeignClient(name="animals",path="/animals",fallbackFactory=appointment_service.client.fallback.AnimalClientFallbackFactory.class)
+public interface AnimalClient {
+ @GetMapping("/{id}") AnimalDto findAnimal(@PathVariable Long id,@RequestHeader("X-User-Id") Long userId,@RequestHeader("X-User-Role") String role);
+ default AnimalDto findAnimalChecked(Long id,Long userId){try{return findAnimal(id,userId,"OWNER");}catch(FeignException.NotFound e){return null;}catch(feign.codec.DecodeException e){throw new appointment_service.exception.BadGatewayException("Réponse illisible d'Animal Service pour l'animal "+id);}catch(FeignException e){if(e.status()==403)throw new appointment_service.exception.ForbiddenException("Accès interdit à cet animal");throw new ServiceUnavailableException("Animal Service indisponible : impossible de vérifier l'animal "+id);}}
 }

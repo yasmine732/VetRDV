@@ -45,13 +45,15 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
         try {
             // Extraire l'email depuis le token
             String email = jwtService.extraireEmail(token);
+            String role = jwtService.extraireRole(token);
 
             // Créer l'authentification
             UsernamePasswordAuthenticationToken authentication =
                     new UsernamePasswordAuthenticationToken(
                             email,
                             null,
-                            Collections.emptyList()
+                            role == null ? Collections.emptyList() : Collections.singletonList(
+                                    new org.springframework.security.core.authority.SimpleGrantedAuthority("ROLE_" + role))
                     );
 
             // Ajouter les détails de la requête
