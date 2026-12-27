@@ -1,0 +1,58 @@
+# Intégration continue VetRDV : compile chaque microservice, le front, et valide le docker-compose.
+name: CI VetRDV
+
+on:
+  push:
+    branches: [main, integration]
+  pull_request:
+
+jobs:
+  backend:
+    name: Build ${{ matrix.service }}
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        service:
+          - Backend/VetRDV-Eureka/eureka-server
+          - Backend/VetRDV-Eureka/gateway
+          - Backend/VetRDV-User/userservice
+          - Backend/VetRDV-Appointment/appointment-service
+          - Backend/VetRDV-Eureka
+          - Backend/VetRDV-Animal/animals
+          - Backend/VetRDV-Medical/medicalrecordservice
+          - Backend/notification-service
+          - Backend/VetRDV-Emergency/emergency-service
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+          cache: maven
+      - name: Compilation Maven
+        working-directory: ${{ matrix.service }}
+        run: mvn -B -ntp -DskipTests package
+
+  frontend:
+    name: Build frontend
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: npm ci + build
+        working-directory: Frontend/vetrdv-app
+        run: |
+          npm ci --no-audit --no-fund
+          npm run build
+
+  compose:
+    name: Validation docker-compose
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: docker compose config
+        working-directory: Backend
+        run: docker compose config --quiet

@@ -16,3 +16,12 @@ target/
 
 # Lanceur local (chemin du JDK propre a ce PC)
 final-travail/demarrer-local.bat
+Backend/demarrer-local.bat
+
+# Frontend Angular
+node_modules/
+dist/
+.angular/
+
+# Sauvegardes faites avant les modifications
+.backup-avant-*/
