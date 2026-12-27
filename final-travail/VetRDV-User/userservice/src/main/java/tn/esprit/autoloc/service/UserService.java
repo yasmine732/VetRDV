@@ -3,6 +3,8 @@ package tn.esprit.autoloc.service;
 
 import tn.esprit.autoloc.entity.User;
 import tn.esprit.autoloc.repository.UserRepository;
+import tn.esprit.autoloc.messaging.DomainEventPublisher;
+import com.vetrdv.contracts.messaging.DomainEvent;
 
 import org.springframework.stereotype.Service;
 
@@ -14,10 +16,12 @@ public class UserService {
 
     private final UserRepository userRepository;
     private final PasswordEncoder passwordEncoder;
+    private final DomainEventPublisher events;
 
-    public UserService(UserRepository userRepository, PasswordEncoder passwordEncoder) {
+    public UserService(UserRepository userRepository, PasswordEncoder passwordEncoder, DomainEventPublisher events) {
         this.userRepository = userRepository;
         this.passwordEncoder = passwordEncoder;
+        this.events = events;
     }
 
     // Ajouter un utilisateur
@@ -26,7 +30,19 @@ public class UserService {
             throw new org.springframework.web.server.ResponseStatusException(org.springframework.http.HttpStatus.BAD_REQUEST,"Email, mot de passe et rôle obligatoires");
         if(userRepository.existsByEmail(user.getEmail()))throw new org.springframework.web.server.ResponseStatusException(org.springframework.http.HttpStatus.CONFLICT,"Email déjà utilisé");
         user.setMotDePasse(passwordEncoder.encode(user.getMotDePasse()));
-        return userRepository.save(user);
+        User saved = userRepository.save(user);
+        // Asynchrone : Notification Service enverra un message de bienvenue
+        events.publish("user.created", new DomainEvent("USER", "CREATED", saved.getId(), saved.getId(),
+                "Bienvenue sur VetRDV" + (saved.getPrenom() != null ? ", " + saved.getPrenom() : "") + " : votre compte a été créé."));
+        // Demande « Je suis vétérinaire » : chaque administrateur reçoit une notification (asynchrone).
+        if (Boolean.TRUE.equals(saved.getDemandeVet())) {
+            String qui = nomComplet(saved);
+            for (User admin : userRepository.findByRole(tn.esprit.autoloc.entity.Role.ADMIN)) {
+                events.publish("user.vet_request", new DomainEvent("USER", "VET_REQUEST", saved.getId(), admin.getId(),
+                        qui + " demande un compte vétérinaire. Acceptez ou refusez dans « Comptes »."));
+            }
+        }
+        return saved;
     }
 
     // Afficher tous les utilisateurs
@@ -43,6 +59,8 @@ public class UserService {
     // Modifier un utilisateur
     public User modifierUser(Long id, User userDetails) {
         User user = afficherUser(id);
+        boolean avaitDemande = Boolean.TRUE.equals(user.getDemandeVet());
+        tn.esprit.autoloc.entity.Role ancienRole = user.getRole();
 
         userRepository.findByEmail(userDetails.getEmail()).ifPresent(existing->{if(!existing.getId().equals(id))throw new org.springframework.web.server.ResponseStatusException(org.springframework.http.HttpStatus.CONFLICT,"Email déjà utilisé");});
 
@@ -52,8 +70,24 @@ public class UserService {
         }
         user.setRole(userDetails.getRole());
         user.setStatut(userDetails.getStatut());
+        if (userDetails.getNom() != null) user.setNom(userDetails.getNom());
+        if (userDetails.getPrenom() != null) user.setPrenom(userDetails.getPrenom());
+        // La demande vétérinaire est traitée dès que le compte devient VET.
+        if (user.getRole() == tn.esprit.autoloc.entity.Role.VET) user.setDemandeVet(false);
+        else if (userDetails.getDemandeVet() != null) user.setDemandeVet(userDetails.getDemandeVet());
 
-        return userRepository.save(user);
+        User saved = userRepository.save(user);
+        if (avaitDemande && saved.getRole() == tn.esprit.autoloc.entity.Role.VET && ancienRole != tn.esprit.autoloc.entity.Role.VET) {
+            events.publish("user.vet_accepted", new DomainEvent("USER", "VET_ACCEPTED", saved.getId(), saved.getId(),
+                    "Votre demande est acceptée : vous êtes maintenant vétérinaire. Reconnectez-vous, puis créez votre fiche dans « Vétérinaires »."));
+        } else if (avaitDemande && !Boolean.TRUE.equals(saved.getDemandeVet()) && saved.getRole() != tn.esprit.autoloc.entity.Role.VET) {
+            events.publish("user.vet_refused", new DomainEvent("USER", "VET_REFUSED", saved.getId(), saved.getId(),
+                    "Votre demande de compte vétérinaire a été refusée par l'administrateur. Votre compte propriétaire reste actif."));
+        } else {
+            events.publish("user.updated", new DomainEvent("USER", "UPDATED", saved.getId(), saved.getId(),
+                    "Les informations de votre compte ont été modifiées."));
+        }
+        return saved;
     }
 
     // Supprimer un utilisateur
@@ -84,6 +118,11 @@ public class UserService {
         }
 
         return user;
+    }
+
+    private static String nomComplet(User u) {
+        String n = ((u.getPrenom() == null ? "" : u.getPrenom()) + " " + (u.getNom() == null ? "" : u.getNom())).trim();
+        return n.isEmpty() ? u.getEmail() : n;
     }
 
     private String encoderSiNecessaire(String password) {

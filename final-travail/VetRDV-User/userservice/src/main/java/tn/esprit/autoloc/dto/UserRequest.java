@@ -8,6 +8,16 @@ public class UserRequest {
     private String motDePasse;
     private Role role;
     private String statut;
+    private String nom;
+    private String prenom;
+    private Boolean demandeVet;
+
+    public String getNom() { return nom; }
+    public void setNom(String nom) { this.nom = nom; }
+    public String getPrenom() { return prenom; }
+    public void setPrenom(String prenom) { this.prenom = prenom; }
+    public Boolean getDemandeVet() { return demandeVet; }
+    public void setDemandeVet(Boolean demandeVet) { this.demandeVet = demandeVet; }
 
     public UserRequest() {
     }

@@ -5,6 +5,8 @@ import com.awd.medicalrecordservice.entity.MedicalRecord;
 import com.awd.medicalrecordservice.repository.MedicalRecordRepository;
 import com.awd.medicalrecordservice.client.AnimalClient;
 import com.awd.medicalrecordservice.client.UserClient;
+import com.awd.medicalrecordservice.messaging.DomainEventPublisher;
+import com.vetrdv.contracts.messaging.DomainEvent;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
@@ -19,11 +21,13 @@ public class MedicalRecordService {
     private final AnimalClient animals;
     private final UserClient users;
     private final String internalKey;
+    private final DomainEventPublisher events;
 
-    public MedicalRecordService(MedicalRecordRepository repository, AnimalClient animals,UserClient users,@Value("${internal.api.key}") String internalKey) {
+    public MedicalRecordService(MedicalRecordRepository repository, AnimalClient animals,UserClient users,@Value("${internal.api.key}") String internalKey, DomainEventPublisher events) {
         this.repository = repository;
         this.animals = animals;
         this.users=users;this.internalKey=internalKey;
+        this.events = events;
     }
 
     // CREATE
@@ -44,7 +48,12 @@ public class MedicalRecordService {
         }
 
         medicalRecord.setId(null);
-        return repository.save(medicalRecord);
+        MedicalRecord saved = repository.save(medicalRecord);
+        // Asynchrone : le propriétaire de l'animal est notifié par Notification Service
+        var animalCree = animalInfo(saved.getAnimalId(), actorId, role);
+        events.publish("medical.created", new DomainEvent("MEDICAL", "CREATED", saved.getId(), animalCree == null ? null : animalCree.ownerId(),
+                "Le dossier médical de " + (animalCree == null || animalCree.nom() == null ? "votre animal" : animalCree.nom()) + " a été créé."));
+        return saved;
     }
 
     // READ ALL
@@ -103,7 +112,11 @@ public class MedicalRecordService {
         existing.setMedicalHistory(updatedRecord.getMedicalHistory());
         existing.setNotes(updatedRecord.getNotes());
 
-        return repository.save(existing);
+        MedicalRecord saved = repository.save(existing);
+        var animalMaj = animalInfo(saved.getAnimalId(), actorId, role);
+        events.publish("medical.updated", new DomainEvent("MEDICAL", "UPDATED", saved.getId(), animalMaj == null ? null : animalMaj.ownerId(),
+                "Le dossier médical de " + (animalMaj == null || animalMaj.nom() == null ? "votre animal" : animalMaj.nom()) + " a été mis à jour."));
+        return saved;
     }
 
     // DELETE
@@ -121,5 +134,7 @@ public class MedicalRecordService {
             throw new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE, "Animal Service indisponible", e);
         }
     }
+    // Propriétaire de l'animal (appel Feign), pour savoir à qui envoyer la notification ; null si indisponible.
+    private AnimalClient.AnimalDto animalInfo(Long animalId,Long actorId,String role){try{return animals.find(animalId,actorId,role);}catch(RuntimeException e){return null;}}
     private void verifierRole(String role){if(!"VET".equals(role)&&!"ADMIN".equals(role))throw new ResponseStatusException(HttpStatus.FORBIDDEN,"Vétérinaire ou administrateur requis");}
 }

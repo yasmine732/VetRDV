@@ -21,7 +21,7 @@ public class SecurityConfig {
                         .requestMatchers(HttpMethod.POST,"/api/users/login","/api/users").permitAll()
                         .requestMatchers("/api/users/admin").hasRole("ADMIN")
                         .requestMatchers("/internal/users/**").permitAll()
-                        .requestMatchers("/swagger-ui.html","/swagger-ui/**","/v3/api-docs/**","/actuator/health","/actuator/info").permitAll()
+                        .requestMatchers("/swagger-ui.html","/swagger-ui/**","/v3/api-docs/**","/actuator/health","/actuator/info","/actuator/prometheus").permitAll()
                         .requestMatchers("/api/users/**").authenticated()
                         .anyRequest().authenticated())
                 .addFilterBefore(jwtFilter,UsernamePasswordAuthenticationFilter.class).build();

@@ -23,6 +23,13 @@ public class User {
     @Column(nullable = false)
     private String statut;
 
+    private String nom;
+    private String prenom;
+
+    /** true quand la personne a coché « Je suis vétérinaire » à l'inscription (en attente de validation admin). */
+    @Column(name = "demande_vet")
+    private Boolean demandeVet;
+
     // Constructeur vide
     public User() {
     }
@@ -67,4 +74,11 @@ public class User {
     public void setStatut(String statut) {
         this.statut = statut;
     }
+
+    public String getNom() { return nom; }
+    public void setNom(String nom) { this.nom = nom; }
+    public String getPrenom() { return prenom; }
+    public void setPrenom(String prenom) { this.prenom = prenom; }
+    public Boolean getDemandeVet() { return demandeVet; }
+    public void setDemandeVet(Boolean demandeVet) { this.demandeVet = demandeVet; }
 }

@@ -7,6 +7,8 @@ public record LoginResponse(
         Long id,
         String email,
         Role role,
-        String statut
+        String statut,
+        String nom,
+        String prenom
 ) {
 }

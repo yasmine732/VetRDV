@@ -1,0 +1,7 @@
+target/
+.idea/
+*.iml
+*.log
+.mvn/wrapper/*.jar
+.merge-backup-before-mongodb/
+.migration-backup-before-postgresql/

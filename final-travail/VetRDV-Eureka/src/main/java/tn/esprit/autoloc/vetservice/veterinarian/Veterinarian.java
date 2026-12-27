@@ -15,7 +15,7 @@ public class Veterinarian {
     @Id @GeneratedValue(strategy = GenerationType.IDENTITY) private Long id;
     @NotNull private Long userId;
     @NotBlank private String nom;
-    @NotBlank private String specialite;
+    private String specialite;
     @ManyToOne(fetch = FetchType.EAGER) @JoinColumn(name = "clinic_id") private Clinic clinic;
     @JsonIgnore @OneToMany(mappedBy = "veterinarian") private List<Slot> slots = new ArrayList<>();
 

@@ -45,8 +45,13 @@ public class InternalUserController {
             @RequestHeader(value = "X-Internal-API-Key", required = false) String apiKey) {
         verifierCle(apiKey);
         return userRepository.findById(id)
-                .map(user -> Map.<String, Object>of("id", user.getId(), "email", user.getEmail(),
-                        "role", user.getRole().name(), "statut", user.getStatut()))
+                .map(user -> {
+                    Map<String, Object> m = new java.util.LinkedHashMap<>();
+                    m.put("id", user.getId()); m.put("email", user.getEmail());
+                    m.put("role", user.getRole().name()); m.put("statut", user.getStatut());
+                    m.put("nom", user.getNom()); m.put("prenom", user.getPrenom());
+                    return m;
+                })
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Utilisateur introuvable"));
     }
 

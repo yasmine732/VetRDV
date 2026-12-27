@@ -7,6 +7,6 @@ import org.springframework.web.bind.annotation.RequestHeader;
 @FeignClient(name="user-service",path="/internal/users")
 public interface UserClient {
  @GetMapping("/{id}") UserDto findUser(@PathVariable Long id,@RequestHeader("X-Internal-API-Key") String key);
- record UserDto(Long id,String email,String role,String statut){}
+ record UserDto(Long id,String email,String role,String statut,String nom,String prenom){}
  default UserDto findChecked(Long id,String key){try{return findUser(id,key);}catch(FeignException.NotFound e){return null;}}
 }

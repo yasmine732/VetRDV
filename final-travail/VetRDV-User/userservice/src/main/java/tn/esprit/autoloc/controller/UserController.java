@@ -33,12 +33,8 @@ public class UserController {
     }
 
     private UserResponse convertirEnResponse(User user) {
-        return new UserResponse(
-                user.getId(),
-                user.getEmail(),
-                user.getRole(),
-                user.getStatut()
-        );
+        return new UserResponse(user.getId(), user.getEmail(), user.getRole(), user.getStatut(),
+                user.getNom(), user.getPrenom(), Boolean.TRUE.equals(user.getDemandeVet()));
     }
 
     @PostMapping
@@ -48,6 +44,10 @@ public class UserController {
         user.setMotDePasse(request.getMotDePasse());
         user.setRole(Role.OWNER);
         user.setStatut("ACTIVE");
+        user.setNom(request.getNom());
+        user.setPrenom(request.getPrenom());
+        // Un vétérinaire qui s'inscrit seul reste OWNER : l'admin voit sa demande et la valide.
+        user.setDemandeVet(Boolean.TRUE.equals(request.getDemandeVet()));
         return convertirEnResponse(userService.ajouterUser(user));
     }
 
@@ -55,6 +55,7 @@ public class UserController {
     public UserResponse ajouterUserAdmin(@RequestBody UserRequest request) {
         User user=new User();user.setEmail(request.getEmail());user.setMotDePasse(request.getMotDePasse());
         user.setRole(request.getRole());user.setStatut(request.getStatut());
+        user.setNom(request.getNom());user.setPrenom(request.getPrenom());user.setDemandeVet(false);
         return convertirEnResponse(userService.ajouterUser(user));
     }
 
@@ -65,6 +66,16 @@ public class UserController {
                 .stream()
                 .map(this::convertirEnResponse)
                 .toList();
+    }
+
+    /** Annuaire : id, nom, prénom et rôle de chaque compte, pour afficher des noms à la place des ids (sans email). */
+    @GetMapping("/annuaire")
+    public List<java.util.Map<String, Object>> annuaire() {
+        return userService.afficherUsers().stream().map(u -> {
+            java.util.Map<String, Object> m = new java.util.LinkedHashMap<>();
+            m.put("id", u.getId()); m.put("nom", u.getNom()); m.put("prenom", u.getPrenom()); m.put("role", u.getRole().name());
+            return m;
+        }).toList();
     }
 
     @GetMapping("/{id}")
@@ -86,6 +97,9 @@ public class UserController {
         user.setMotDePasse(request.getMotDePasse());
         user.setRole(request.getRole());
         user.setStatut(request.getStatut());
+        user.setNom(request.getNom());
+        user.setPrenom(request.getPrenom());
+        user.setDemandeVet(request.getDemandeVet());
 
         return convertirEnResponse(userService.modifierUser(id, user));
     }
@@ -106,13 +120,8 @@ public class UserController {
 
         String token = jwtService.genererToken(user);
 
-        return new LoginResponse(
-                token,
-                user.getId(),
-                user.getEmail(),
-                user.getRole(),
-                user.getStatut()
-        );
+        return new LoginResponse(token, user.getId(), user.getEmail(), user.getRole(), user.getStatut(),
+                user.getNom(), user.getPrenom());
     }
 
     private boolean isAdmin(Authentication authentication){return authentication!=null&&authentication.getAuthorities().stream().anyMatch(a->"ROLE_ADMIN".equals(a.getAuthority()));}

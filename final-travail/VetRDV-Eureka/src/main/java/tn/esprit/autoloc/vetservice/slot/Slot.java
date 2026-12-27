@@ -16,6 +16,7 @@ public class Slot {
     @JsonIgnore @ManyToOne(fetch = FetchType.LAZY) @JoinColumn(name = "veterinarian_id", nullable = false) private Veterinarian veterinarian;
 
     public Slot() {}
+    public Long getVetId() { return veterinarian == null ? null : veterinarian.getId(); }
     public Long getId() { return id; }
     public void setId(Long id) { this.id = id; }
     public LocalDateTime getDebut() { return debut; }

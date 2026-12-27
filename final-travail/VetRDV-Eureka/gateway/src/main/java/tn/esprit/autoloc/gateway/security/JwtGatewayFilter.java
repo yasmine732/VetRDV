@@ -44,6 +44,10 @@ public class JwtGatewayFilter implements GlobalFilter, Ordered {
     /** Si un utilisateur Keycloak a plusieurs roles, le plus fort l'emporte. */
     private static final List<String> ROLE_PRIORITY = List.of("ADMIN", "VET", "OWNER");
 
+    @Value("${internal.api.key:}")
+    private String internalKey;
+    @Value("${USER_INTERNAL_URL:http://localhost:8081}")
+    private String usersUrl;
     private final javax.crypto.SecretKey key;
     private final ObjectProvider<ReactiveJwtDecoder> keycloakDecoder;
     private final boolean keycloakEnabled;
@@ -70,8 +74,8 @@ public class JwtGatewayFilter implements GlobalFilter, Ordered {
         // 2) Access token Keycloak
         ReactiveJwtDecoder decoder=keycloakEnabled?keycloakDecoder.getIfAvailable():null;
         if(decoder==null) return reject(exchange,HttpStatus.UNAUTHORIZED);
-        return decoder.decode(token)
-                .map(jwt->Optional.ofNullable(fromKeycloak(jwt)))
+        return Mono.defer(() -> decoder.decode(token))
+                .flatMap(this::linkedIdentity)
                 .onErrorResume(error->{log.debug("Token Keycloak refuse : {}",error.getMessage());return Mono.just(Optional.empty());})
                 .flatMap(identity->identity.isPresent()
                         ?forward(exchange,chain,path,method,identity.get())
@@ -84,24 +88,43 @@ public class JwtGatewayFilter implements GlobalFilter, Ordered {
             Claims claims=Jwts.parser().verifyWith(key).build().parseSignedClaims(token).getPayload();
             String role=claims.get("role",String.class);Object rawId=claims.get("userId");
             if(role==null||!(rawId instanceof Number number))return null;
-            return new Identity(number.longValue(),role,"vetrdv");
+            return new Identity(number.longValue(),role,"vetrdv",claims.getSubject());
         }catch(Exception invalid){return null;}
     }
 
     /**
      * Token Keycloak : role lu dans realm_access.roles (ou resource_access.gateway.roles)
      * et userId lu dans le claim "userId" (attribut utilisateur = id du compte dans user_db).
-     * Un token client_credentials sans userId est accepte seulement s'il a le role ADMIN (userId 0).
+     * Les comptes humains sont aussi verifies dans User Service.
      */
+    private record Account(Long id, String email, String role, String statut) {}
+
+    private Mono<Optional<Identity>> linkedIdentity(Jwt jwt) {
+        // Client Credentials exercise: no human identity and no administrator privileges.
+        if ("gateway".equals(jwt.getClaimAsString("azp"))
+                && "service-account-gateway".equals(jwt.getClaimAsString("preferred_username"))
+                && jwt.getAudience().contains("gateway") && Long.valueOf(0).equals(toLong(jwt.getClaims().get("userId"))))
+            return Mono.just(Optional.of(new Identity(0L, "SERVICE", "keycloak", null)));
+        Identity identity = fromKeycloak(jwt);
+        if (identity == null || internalKey.isBlank() || !jwt.getAudience().contains("gateway"))
+            return Mono.just(Optional.empty());
+        return org.springframework.web.reactive.function.client.WebClient.create(usersUrl)
+            .get().uri("/internal/users/{id}", identity.userId())
+            .header("X-Internal-API-Key", internalKey)
+            .retrieve().bodyToMono(Account.class).timeout(java.time.Duration.ofSeconds(5))
+            .filter(account -> identity.userId().equals(account.id())
+                && identity.role().equals(account.role()) && "ACTIVE".equals(account.statut())
+                && account.email().equalsIgnoreCase(jwt.getClaimAsString("email")))
+            .map(account -> Optional.of(new Identity(account.id(), account.role(), "keycloak", account.email())))
+            .defaultIfEmpty(Optional.empty());
+    }
+
     private Identity fromKeycloak(Jwt jwt){
         String role=keycloakRole(jwt);
         if(role==null)return null;
         Long userId=toLong(jwt.getClaims().get("userId"));
-        if(userId==null){
-            if(!"ADMIN".equals(role))return null;
-            userId=0L;
-        }
-        return new Identity(userId,role,"keycloak");
+        if(userId==null || userId<=0)return null;
+        return new Identity(userId,role,"keycloak",null);
     }
     private String keycloakRole(Jwt jwt){
         Set<String> roles=new HashSet<>();
@@ -132,13 +155,21 @@ public class JwtGatewayFilter implements GlobalFilter, Ordered {
     private Mono<Void> forward(ServerWebExchange exchange,GatewayFilterChain chain,String path,HttpMethod method,Identity identity){
         if(!authorized(path,method,identity.role(),identity.userId()))return reject(exchange,HttpStatus.FORBIDDEN);
         var authenticated=exchange.getRequest().mutate().headers(h->{
+            if ("keycloak".equals(identity.provider()) && path.startsWith("/api/users")) {
+                // User Service verifies its own short-lived internal JWT.
+                String internal = Jwts.builder().subject(identity.email())
+                    .claim("role",identity.role()).claim("userId",identity.userId())
+                    .expiration(new java.util.Date(System.currentTimeMillis()+30000))
+                    .signWith(key).compact();
+                h.setBearerAuth(internal);
+            }
             h.remove("X-User-Id");h.remove("X-User-Role");h.remove("X-Auth-Provider");
             h.set("X-User-Id",identity.userId().toString());h.set("X-User-Role",identity.role());h.set("X-Auth-Provider",identity.provider());
         }).build();
         return chain.filter(exchange.mutate().request(authenticated).build());
     }
 
-    private record Identity(Long userId,String role,String provider){}
+    private record Identity(Long userId,String role,String provider,String email){}
 
     private boolean publicPath(String path,HttpMethod method){
         return path.equals("/api/users/login")||(path.equals("/api/users")&&method==HttpMethod.POST)
@@ -146,6 +177,7 @@ public class JwtGatewayFilter implements GlobalFilter, Ordered {
                 ||path.startsWith("/webjars/")||path.equals("/actuator/health")||path.equals("/actuator/info");
     }
     private boolean authorized(String path,HttpMethod method,String role,Long userId){
+        if ("SERVICE".equals(role)) return method==HttpMethod.GET && path.equals("/api/clinics");
         if(path.equals("/api/users/login")||path.equals("/api/users")&&method==HttpMethod.POST)return true;
         if(path.equals("/api/users/admin"))return role.equals("ADMIN");
         if(path.equals("/api/users")&&method==HttpMethod.GET)return role.equals("ADMIN");
