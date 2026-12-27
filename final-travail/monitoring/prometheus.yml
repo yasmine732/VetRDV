@@ -1,0 +1,17 @@
+# Prometheus : collecte les métriques Micrometer de chaque microservice toutes les 10 s.
+global:
+  scrape_interval: 10s
+scrape_configs:
+  - job_name: vetrdv
+    metrics_path: /actuator/prometheus
+    static_configs:
+      - targets:
+          - user-service:8081
+          - appointment-service:8082
+          - vetservice:8083
+          - animals:8084
+          - animals-2:8084
+          - notification-service:8086
+          - medicalrecordservice:8087
+          - emergency-service:8088
+          - api-gateway:8090

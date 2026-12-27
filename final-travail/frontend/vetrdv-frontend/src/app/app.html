@@ -1,0 +1,67 @@
+<div class="layout" [class.no-journal]="!journalOpen()">
+  <aside class="sidebar">
+    <div class="brand">
+      <span class="logo">🐾</span>
+      <div><strong>VetRDV</strong><small>Console de tests</small></div>
+    </div>
+    <nav>
+      @for (item of nav; track item.path) {
+        <a [routerLink]="item.path" routerLinkActive="active">
+          <span>{{ item.label }}</span><small>{{ item.hint }}</small>
+        </a>
+      }
+    </nav>
+    <div class="gateway muted">Tous les appels passent par<br><code>{{ gateway }}</code></div>
+  </aside>
+
+  <main>
+    <header class="topbar">
+      <div class="account">
+        <span class="muted">Compte actif</span>
+        @if (session.accounts().length) {
+          <select [ngModel]="session.activeKey()" (ngModelChange)="session.activate($event)">
+            @for (a of session.accounts(); track a.key) {
+              <option [value]="a.key">{{ a.label }}{{ a.userId != null ? ' · id ' + a.userId : '' }}</option>
+            }
+          </select>
+          @if (session.active(); as a) { <span class="role" [class]="'role r-' + a.role">{{ a.role }}</span> }
+        } @else {
+          <a routerLink="/comptes" class="warn-link">Aucun compte : connecte-toi d'abord</a>
+        }
+      </div>
+      <button class="ghost" (click)="journalOpen.set(!journalOpen())">
+        {{ journalOpen() ? 'Masquer' : 'Afficher' }} le journal ({{ journal.entries().length }})
+      </button>
+    </header>
+    <section class="content"><router-outlet /></section>
+  </main>
+
+  @if (journalOpen()) {
+    <aside class="journal">
+      <div class="journal-head">
+        <strong>Journal des requêtes</strong>
+        <button class="ghost small" (click)="journal.clear()">Vider</button>
+      </div>
+      @for (e of journal.entries(); track e.id) {
+        <div class="entry" [class.ok]="verdict(e) === 'ok'" [class.ko]="verdict(e) === 'ko'" (click)="toggle(e)">
+          <div class="entry-line">
+            <app-status [code]="e.status" />
+            <span class="method">{{ e.method }}</span>
+            <span class="path">{{ e.url }}</span>
+          </div>
+          <div class="entry-meta muted">
+            {{ e.time | date: 'HH:mm:ss' }} · {{ e.ms }} ms · {{ e.label }}
+            @if (e.expected) { · attendu {{ e.expected.join('/') }} }
+          </div>
+          <div class="entry-meta muted">{{ e.account }}</div>
+          @if (expanded() === e.id) {
+            @if (e.requestBody) { <div class="small-title">Corps envoyé</div><pre>{{ e.requestBody | json }}</pre> }
+            <div class="small-title">Réponse</div><pre>{{ e.responseBody | json }}</pre>
+          }
+        </div>
+      } @empty {
+        <p class="muted">Chaque requête envoyée apparaîtra ici avec son code HTTP. Clique dessus pour voir le détail.</p>
+      }
+    </aside>
+  }
+</div>

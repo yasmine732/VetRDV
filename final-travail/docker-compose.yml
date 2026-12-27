@@ -1,0 +1,315 @@
+# VetRDV : tout le projet en conteneurs (atelier docker-compose).
+#   docker compose up -d --build      (premier lancement : 10 a 20 min, telechargements + compilation)
+#   docker compose ps                 (etat des conteneurs)
+#   docker compose logs -f appointment-service
+#   docker compose down               (arreter ; ajouter -v pour effacer les donnees)
+#
+# Application : http://localhost:4200   Console de tests : http://localhost:4201   Eureka : http://localhost:8761   Gateway/Swagger : http://localhost:8090/swagger-ui.html
+# RabbitMQ : http://localhost:15673 (guest/guest)   Keycloak : http://localhost:8180 (admin/admin)
+# Prometheus : http://localhost:9090   Grafana : http://localhost:3000 (admin/admin, tableau de bord VetRDV)
+#
+# Les bases sont publiees sur d'autres ports (3307, 5433, 27018) pour ne pas gener MySQL/PostgreSQL/MongoDB
+# installes sur le PC. Les ports des applications (8761, 8081..8090) doivent etre libres :
+# (Animal Service tourne en 2 instances : 8084 et 8085.)
+# arreter les services lances avec demarrer-local.bat et le conteneur vetrdv-keycloak avant.
+
+name: vetrdv
+
+x-spring-env: &spring-env
+  EUREKA_CLIENT_SERVICEURL_DEFAULTZONE: http://eureka-server:8761/eureka/
+  EUREKA_URL: http://eureka-server:8761/eureka/
+  JWT_SECRET: ${JWT_SECRET:-2LIpbF5hMPVkLtjfHq4u3sW3lTI3UP/Lo1bM6ovQ7Os=}
+  INTERNAL_API_KEY: ${INTERNAL_API_KEY:-vetrdv-internal-key}
+  SPRING_RABBITMQ_HOST: rabbitmq
+  RABBITMQ_HOST: rabbitmq
+  # Memoire limitee pour que les 9 JVM tiennent sur un PC (environ 4 a 5 Go au total avec les bases)
+  JAVA_TOOL_OPTIONS: -Xms64m -Xmx256m -XX:+UseSerialGC -XX:TieredStopAtLevel=1
+
+x-spring-app: &spring-app
+  restart: on-failure
+  networks: [vetrdv]
+
+services:
+  # ---------------- Infrastructure ----------------
+  mysql:
+    image: mysql:8.0
+    container_name: vetrdv-mysql
+    environment:
+      MYSQL_ROOT_PASSWORD: root
+    ports: ["3307:3306"]
+    volumes: [mysql_data:/var/lib/mysql]
+    healthcheck:
+      test: ["CMD", "mysqladmin", "ping", "-h", "localhost", "-proot"]
+      interval: 10s
+      retries: 12
+    networks: [vetrdv]
+
+  postgres:
+    image: postgres:16
+    container_name: vetrdv-postgres
+    environment:
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: postgres
+    ports: ["5433:5432"]
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+      - ./docker/postgres:/docker-entrypoint-initdb.d:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres"]
+      interval: 10s
+      retries: 12
+    networks: [vetrdv]
+
+  mongodb:
+    image: mongo:7
+    container_name: vetrdv-mongodb
+    ports: ["27018:27017"]
+    volumes: [mongo_data:/data/db]
+    healthcheck:
+      test: ["CMD", "mongosh", "--quiet", "--eval", "db.adminCommand('ping')"]
+      interval: 10s
+      retries: 12
+    networks: [vetrdv]
+
+  rabbitmq:
+    image: rabbitmq:3-management
+    container_name: vetrdv-rabbitmq
+    ports: ["15673:15672"]
+    healthcheck:
+      test: ["CMD", "rabbitmq-diagnostics", "-q", "ping"]
+      interval: 10s
+      retries: 12
+    networks: [vetrdv]
+
+  keycloak:
+    image: quay.io/keycloak/keycloak:26.4
+    container_name: vetrdv-keycloak-docker
+    command: start-dev --import-realm
+    environment:
+      KC_BOOTSTRAP_ADMIN_USERNAME: admin
+      KC_BOOTSTRAP_ADMIN_PASSWORD: admin
+      KC_HOSTNAME_STRICT: "false"
+    ports: ["8180:8080"]
+    volumes:
+      # Le realm vetrdv est importe a chaque nouveau conteneur (pas de volume : Keycloak n'a pas le droit
+      # d'ecrire dans un volume cree par Docker pour root).
+      - ./keycloak/vetrdv-realm.json:/opt/keycloak/data/import/vetrdv-realm.json:ro
+    networks: [vetrdv]
+
+  # ---------------- Microservices ----------------
+  eureka-server:
+    <<: *spring-app
+    build: ./VetRDV-Eureka/eureka-server
+    image: ${DOCKERHUB_USER:-vetrdv}/eureka-server:1.0
+    container_name: vetrdv-eureka
+    environment:
+      JAVA_TOOL_OPTIONS: -Xms64m -Xmx256m -XX:+UseSerialGC -XX:TieredStopAtLevel=1
+    ports: ["8761:8761"]
+    healthcheck:
+      test: ["CMD", "bash", "-c", "exec 3<>/dev/tcp/localhost/8761"]
+      interval: 10s
+      start_period: 30s
+      retries: 12
+
+  user-service:
+    <<: *spring-app
+    build: ./VetRDV-User/userservice
+    image: ${DOCKERHUB_USER:-vetrdv}/user-service:1.0
+    container_name: vetrdv-user
+    environment:
+      <<: *spring-env
+      SPRING_DATASOURCE_URL: jdbc:postgresql://postgres:5432/user_db
+      SPRING_DATASOURCE_USERNAME: postgres
+      SPRING_DATASOURCE_PASSWORD: postgres
+      USER_DB_USERNAME: postgres
+      USER_DB_PASSWORD: postgres
+    ports: ["8081:8081"]
+    depends_on:
+      postgres: { condition: service_healthy }
+      eureka-server: { condition: service_healthy }
+
+  appointment-service:
+    <<: *spring-app
+    build: ./VetRDV-Appointment/appointment-service
+    image: ${DOCKERHUB_USER:-vetrdv}/appointment-service:1.0
+    container_name: vetrdv-appointment
+    environment:
+      <<: *spring-env
+      SPRING_MONGODB_URI: mongodb://mongodb:27017/appointment_db
+      APPOINTMENT_MONGODB_URI: mongodb://mongodb:27017/appointment_db
+    ports: ["8082:8082"]
+    depends_on:
+      mongodb: { condition: service_healthy }
+      rabbitmq: { condition: service_healthy }
+      eureka-server: { condition: service_healthy }
+
+  vetservice:
+    <<: *spring-app
+    build: ./VetRDV-Eureka
+    image: ${DOCKERHUB_USER:-vetrdv}/vet-service:1.0
+    container_name: vetrdv-vet
+    environment:
+      <<: *spring-env
+      SPRING_DATASOURCE_URL: jdbc:mysql://mysql:3306/vet_db?createDatabaseIfNotExist=true&useSSL=false&allowPublicKeyRetrieval=true&serverTimezone=UTC
+      SPRING_DATASOURCE_USERNAME: root
+      SPRING_DATASOURCE_PASSWORD: root
+    ports: ["8083:8083"]
+    depends_on:
+      mysql: { condition: service_healthy }
+      eureka-server: { condition: service_healthy }
+
+  animals:
+    <<: *spring-app
+    build: ./VetRDV-Animal/animals
+    image: ${DOCKERHUB_USER:-vetrdv}/animal-service:1.0
+    container_name: vetrdv-animal
+    environment:
+      <<: *spring-env
+      SPRING_DATASOURCE_URL: jdbc:mysql://mysql:3306/animal_db?createDatabaseIfNotExist=true&useSSL=false&allowPublicKeyRetrieval=true&serverTimezone=UTC
+      SPRING_DATASOURCE_USERNAME: root
+      SPRING_DATASOURCE_PASSWORD: root
+    ports: ["8084:8084"]
+    depends_on:
+      mysql: { condition: service_healthy }
+      eureka-server: { condition: service_healthy }
+
+  # Deuxieme instance d'Animal Service (test de repartition de charge : Eureka affiche ANIMALS (2),
+  # la Gateway et Feign repartissent les appels entre les deux instances).
+  animals-2:
+    <<: *spring-app
+    # Meme code que animals : la construction reutilise le cache (pas de deuxieme compilation)
+    build: ./VetRDV-Animal/animals
+    image: ${DOCKERHUB_USER:-vetrdv}/animal-service:1.0
+    container_name: vetrdv-animal-2
+    environment:
+      <<: *spring-env
+      SPRING_DATASOURCE_URL: jdbc:mysql://mysql:3306/animal_db?createDatabaseIfNotExist=true&useSSL=false&allowPublicKeyRetrieval=true&serverTimezone=UTC
+      SPRING_DATASOURCE_USERNAME: root
+      SPRING_DATASOURCE_PASSWORD: root
+    ports: ["8085:8084"]
+    depends_on:
+      animals: { condition: service_started }
+      mysql: { condition: service_healthy }
+      eureka-server: { condition: service_healthy }
+
+  notification-service:
+    <<: *spring-app
+    build: ./notification-service
+    image: ${DOCKERHUB_USER:-vetrdv}/notification-service:1.0
+    container_name: vetrdv-notification
+    environment:
+      <<: *spring-env
+      SPRING_MONGODB_URI: mongodb://mongodb:27017/notification_db
+    ports: ["8086:8086"]
+    depends_on:
+      mongodb: { condition: service_healthy }
+      rabbitmq: { condition: service_healthy }
+      eureka-server: { condition: service_healthy }
+
+  medicalrecordservice:
+    <<: *spring-app
+    build: ./VetRDV-Medical/medicalrecordservice
+    image: ${DOCKERHUB_USER:-vetrdv}/medicalrecord-service:1.0
+    container_name: vetrdv-medical
+    environment:
+      <<: *spring-env
+      SPRING_DATASOURCE_URL: jdbc:mysql://mysql:3306/medicalrecord_db?createDatabaseIfNotExist=true&useSSL=false&allowPublicKeyRetrieval=true&serverTimezone=UTC
+      SPRING_DATASOURCE_USERNAME: root
+      SPRING_DATASOURCE_PASSWORD: root
+    ports: ["8087:8087"]
+    depends_on:
+      mysql: { condition: service_healthy }
+      eureka-server: { condition: service_healthy }
+
+  emergency-service:
+    <<: *spring-app
+    build: ./VetRDV-Emergency/emergency-service
+    image: ${DOCKERHUB_USER:-vetrdv}/emergency-service:1.0
+    container_name: vetrdv-emergency
+    environment:
+      <<: *spring-env
+      SPRING_DATASOURCE_URL: jdbc:postgresql://postgres:5432/emergency_db
+      SPRING_DATASOURCE_USERNAME: postgres
+      SPRING_DATASOURCE_PASSWORD: postgres
+      EMERGENCY_DB_USERNAME: postgres
+      EMERGENCY_DB_PASSWORD: postgres
+    ports: ["8088:8088"]
+    depends_on:
+      postgres: { condition: service_healthy }
+      rabbitmq: { condition: service_healthy }
+      eureka-server: { condition: service_healthy }
+
+  api-gateway:
+    <<: *spring-app
+    build: ./VetRDV-Eureka/gateway
+    image: ${DOCKERHUB_USER:-vetrdv}/api-gateway:1.0
+    container_name: vetrdv-gateway
+    environment:
+      <<: *spring-env
+      # Comme dans l'atelier : l'emetteur est l'adresse vue par le navigateur/Postman (localhost:8180),
+      # les cles publiques sont lues dans le reseau Docker (keycloak:8080).
+      KEYCLOAK_ISSUER_URI: http://localhost:8180/realms/vetrdv
+      KEYCLOAK_JWK_SET_URI: http://keycloak:8080/realms/vetrdv/protocol/openid-connect/certs
+      # La Gateway verifie les comptes Keycloak dans User Service (frontend : connexion avec Keycloak)
+      USER_INTERNAL_URL: http://user-service:8081
+      # Affiche la raison d'un token Keycloak refuse (signature, emetteur, compte User Service...)
+      LOGGING_LEVEL_TN_ESPRIT_AUTOLOC_GATEWAY: DEBUG
+      LOGGING_LEVEL_ORG_SPRINGFRAMEWORK_SECURITY_OAUTH2: DEBUG
+    ports: ["8090:8090"]
+    depends_on:
+      eureka-server: { condition: service_healthy }
+
+  # ---------------- Frontends Angular ----------------
+  # Application VetRDV (frontend de l'equipe) : nginx envoie /api vers la Gateway
+  # ---------------- Monitoring (valeur ajoutée) ----------------
+  prometheus:
+    image: prom/prometheus:v2.53.0
+    container_name: vetrdv-prometheus
+    volumes: ["./monitoring/prometheus.yml:/etc/prometheus/prometheus.yml:ro"]
+    ports: ["9090:9090"]
+    restart: unless-stopped
+    networks: [vetrdv]
+
+  grafana:
+    image: grafana/grafana:11.1.0
+    container_name: vetrdv-grafana
+    environment:
+      GF_SECURITY_ADMIN_USER: admin
+      GF_SECURITY_ADMIN_PASSWORD: admin
+      GF_AUTH_ANONYMOUS_ENABLED: "true"
+      GF_AUTH_ANONYMOUS_ORG_ROLE: Viewer
+      GF_DASHBOARDS_DEFAULT_HOME_DASHBOARD_PATH: /var/lib/grafana/dashboards/vetrdv-overview.json
+    volumes:
+      - ./monitoring/grafana/provisioning:/etc/grafana/provisioning:ro
+      - ./monitoring/grafana/dashboards:/var/lib/grafana/dashboards:ro
+    ports: ["3000:3000"]
+    depends_on: [prometheus]
+    restart: unless-stopped
+    networks: [vetrdv]
+
+  app:
+    build: ./frontend/vetrdv-app
+    image: ${DOCKERHUB_USER:-vetrdv}/vetrdv-app:1.0
+    container_name: vetrdv-app
+    ports: ["4200:80"]
+    depends_on: [api-gateway]
+    restart: unless-stopped
+    networks: [vetrdv]
+
+  # Console de tests (synchrone, asynchrone, securite)
+  frontend:
+    build: ./frontend/vetrdv-frontend
+    image: ${DOCKERHUB_USER:-vetrdv}/frontend:1.0
+    container_name: vetrdv-frontend
+    ports: ["4201:80"]
+    depends_on: [api-gateway]
+    restart: unless-stopped
+    networks: [vetrdv]
+
+networks:
+  vetrdv:
+
+volumes:
+  mysql_data:
+  postgres_data:
+  mongo_data:

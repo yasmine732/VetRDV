@@ -1,0 +1,7 @@
+apiVersion: 1
+providers:
+  - name: VetRDV
+    folder: VetRDV
+    type: file
+    options:
+      path: /var/lib/grafana/dashboards

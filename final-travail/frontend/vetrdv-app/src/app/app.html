@@ -1,0 +1,291 @@
+@if(!account()){
+<main class="login">
+<section class="cover">
+  <strong class="brand">Vet<span>RDV</span></strong>
+  <div><small>ESPACE VÉTÉRINAIRE</small><h1>Leur santé,<br>à portée de patte.</h1></div>
+  <svg viewBox="0 0 460 286" aria-hidden="true">
+    <circle cx="234" cy="180" r="166" fill="#aecfc0"/>
+    <path d="M58 286Q60 173 85 146L82 45L154 94Q185 85 214 96L266 47L259 161Q290 202 296 286" fill="#ffcb87"/>
+    <path d="M103 106L99 73L133 100M226 104L252 73L248 113" fill="#ee916e"/>
+    <g stroke="#143e37" stroke-width="5" stroke-linecap="round" fill="none"><path d="M125 158q9 12 19 0M193 158q9 12 19 0M152 185q9 11 18-1q9 12 18 1M170 184v-9M125 181l-51-8m51 17l-44 7"/></g>
+    <path d="M160 171h20l-10 10" fill="#143e37"/>
+    <path d="M216 286Q203 96 321 100Q433 100 421 286" fill="#fff9e9"/>
+    <path d="M298 103Q212 75 203 193Q206 241 244 206M353 106Q431 82 448 196Q441 232 405 207" fill="#b9754b"/>
+    <g fill="#143e37"><ellipse cx="285" cy="178" rx="6" ry="9"/><ellipse cx="362" cy="178" rx="6" ry="9"/><ellipse cx="323" cy="206" rx="18" ry="12"/></g>
+    <path d="M308 225v14a15 15 0 0030 0v-14" fill="#ed8974"/>
+    <path d="M323 211v11m-27 1q15 13 27-1q14 13 27 1" fill="none" stroke="#143e37" stroke-width="5" stroke-linecap="round"/>
+  </svg>
+</section>
+<form class="entry" (ngSubmit)="login()">
+  <small>VETRDV · MON ESPACE</small><h2>{{signup?'Créer un compte':'Connexion'}}</h2>
+  <p>{{signup?'Inscription : propriétaire d’animal ou vétérinaire.':'Accédez à votre espace de soins.'}}</p>
+  @if(signup){
+  <div class="pair">
+    <label>Prénom<input name="prenom" [(ngModel)]="prenom" autocomplete="given-name" required></label>
+    <label>Nom<input name="nom" [(ngModel)]="nom" autocomplete="family-name" required></label>
+  </div>}
+  <label>Adresse e-mail<input type="email" name="email" [(ngModel)]="email" autocomplete="username" required></label>
+  <label>Mot de passe<input type="password" name="password" [(ngModel)]="password" [autocomplete]="signup?'new-password':'current-password'" required></label>
+  @if(signup){<label class="check"><input type="checkbox" name="demandeVet" [(ngModel)]="demandeVet"> Je suis vétérinaire <span>(un administrateur validera votre profil)</span></label>}
+  @if(error()){<p role="alert">{{error()}}</p>}
+  <button [disabled]="busy()||!email||!password||(signup&&(!nom.trim()||!prenom.trim()))">{{busy()?'Connexion…':signup?'Créer mon compte':'Se connecter →'}}</button>
+  @if(!signup){<button class="outline" type="button" (click)="sso()" [disabled]="busy()">Connexion avec Keycloak</button>}
+  <button type="button" class="link" (click)="signup=!signup;error.set('')">{{signup?'Déjà inscrit ? Se connecter':'Créer un compte'}}</button>
+</form>
+</main>
+} @else {
+<div class="shell">
+<aside><strong class="brand">Vet<span>RDV</span></strong>
+<nav>@for(k of menu;track k){<button [class.current]="page===k" (click)="nav(k)" [disabled]="busy()"><span class="ico">{{icons[k]}}</span>{{sectionName(k)}}
+  @if(k==='emergencies'&&!owner&&pendingEmergencies().length){<b class="pill red">{{pendingEmergencies().length}}</b>}
+  @if(k==='users'&&vetRequests().length){<b class="pill gold">{{vetRequests().length}}</b>}</button>}</nav>
+<div class="me"><span class="avatar">{{initials()}}</span><div><b>{{fullName(account())}}</b><small>{{roleName()}}</small></div></div>
+<button class="outline logout" (click)="logout()" [disabled]="busy()">Déconnexion</button></aside>
+<main class="work">
+<header><div><small>{{admin?'ADMINISTRATION':owner?'ESPACE PROPRIÉTAIRE':'ESPACE VÉTÉRINAIRE'}}</small>
+<h2>{{page==='medical-records'&&recordView()?'Dossier médical':sectionName(page)}}</h2></div><div>
+@if(page==='medical-records'&&recordView()){<button class="outline" (click)="recordView.set(null)">← Retour</button>}
+@if(canCreate){<button (click)="open(page)" [disabled]="busy()">{{page==='appointments'?'＋ Prendre rendez-vous':page==='emergencies'?'＋ Déclarer une urgence':'＋ Ajouter'}}</button>}</div></header>
+@if(busy()){<progress></progress>}
+@if(!mode&&error()){<p role="alert">{{error()}}</p>}
+@if(success()){<p role="status">{{success()}}</p>}
+
+@if(admin&&vetRequests().length&&page!=='users'){
+<button class="alarm gold" (click)="nav('users')">🩺 {{vetRequests().length}} demande(s) de compte vétérinaire à traiter · voir →</button>}
+@if(!owner&&pendingEmergencies().length&&page!=='emergencies'){
+<button class="alarm" (click)="nav('emergencies')">🚨 {{pendingEmergencies().length}} urgence(s) en attente d’un vétérinaire · voir →</button>}
+
+@switch(page){
+@case('home'){
+<div class="banner"><div><small class="date">{{when(today)}}</small><h2>Bonjour {{account()?.['prenom']||''}} 👋</h2><p>{{owner?'Retrouvez vos animaux et planifiez leur prochaine visite.':admin?'Gérez les comptes, les vétérinaires et les cliniques.':'Votre journée de consultations en un coup d’œil.'}}</p>
+<button (click)="owner?open('appointments'):nav(vet?'planning':'users')">{{owner?'＋ Prendre rendez-vous':vet?'Voir mon planning →':'Gérer les comptes →'}}</button></div><span class="paw" aria-hidden="true">🐾</span></div>
+@if(vet&&!myVet){<p role="alert">Votre fiche vétérinaire n’existe pas encore : ouvrez « Vétérinaires » puis « ＋ Ajouter » et choisissez votre clinique.</p>}
+<div class="grid">@for(s of homeStats;track s.t){
+<button class="stat kpi" [class.hot]="s.k==='emergencies'&&s.v>0" (click)="nav(s.k)"><span class="ico">{{icons[s.k]}}</span><b>{{s.v}}</b>{{s.t}}</button>}</div>
+@if(vet){<h3>Aujourd’hui</h3>@for(a of todayAppointments();track a['id']){<article class="line">{{when(a['dateHeure'])}} · <b>{{animalName(a['animalId'])}}</b> · {{a['motif']}} <small>{{states[a['statut']]}}</small></article>}@empty{<p>Aucun rendez-vous aujourd’hui.</p>}}
+@if(!admin){<h3>Dernières notifications</h3>@for(n of (data()['notifications']||[]).slice(-4).reverse();track n['id']){<article class="line">{{n['contenu']}}</article>}@empty{<p class="muted">Aucune notification à afficher.</p>}}
+@if(admin){<h3>Urgences en cours</h3>@for(e of (data()['emergencies']||[]);track e['id']){@if(isActive(e)){<article class="line urgent-line">🚨 <b>{{animalName(e['animalId'])}}</b> · {{e['description']}} <small class="badge" [class]="'badge s-'+e['status']">{{states[e['status']]}}</small></article>}}}
+}
+
+@case('tech'){
+<p class="muted">Tout ce qui se passe derrière l’interface, en direct : sécurité (Keycloak / JWT), communications synchrones (OpenFeign) et asynchrones (RabbitMQ), découverte des services (Eureka).</p>
+<div class="tech-grid">
+<section class="panel">
+  <h3>🔐 Sécurité de la session</h3>
+  @if(jwt;as j){
+  <dl class="kv">
+    <div><dt>Fournisseur</dt><dd><b>{{provider}}</b></dd></div>
+    <div><dt>Algorithme</dt><dd><code>{{j.header['alg']}}</code> {{j.header['alg']==='RS256'?'(clé privée de Keycloak, vérifiée avec sa clé publique JWKS)':'(secret partagé avec la Gateway)'}}</dd></div>
+    @if(j.payload['iss']){<div><dt>Émetteur (iss)</dt><dd><code>{{j.payload['iss']}}</code></dd></div>}
+    @if(j.payload['aud']){<div><dt>Audience (aud)</dt><dd><code>{{j.payload['aud']}}</code></dd></div>}
+    <div><dt>Utilisateur</dt><dd>{{j.payload['email']||j.payload['sub']}} · userId <code>{{j.payload['userId']}}</code></dd></div>
+    <div><dt>Rôle(s)</dt><dd>@for(r of jwtRoles;track r){<span class="badge s-CONFIRMED">{{states[r]||r}}</span> }</dd></div>
+    <div><dt>Expire dans</dt><dd>{{expiresIn()}}</dd></div>
+  </dl>
+  <p class="muted small">La Gateway vérifie la signature, l’audience, puis demande au User Service si le compte existe, est actif et a le même rôle. Elle transmet ensuite X-User-Id et X-User-Role aux services.</p>
+  }
+  <button (click)="runSecurityTests()">Lancer les tests de sécurité</button>
+  @for(t of secTests();track t['label']){<div class="check-line" [class.bad]="!t['pass']"><span>{{t['pass']?'✅':'❌'}}</span><span>{{t['label']}}</span><span class="codes">attendu <b>{{t['expect']}}</b> · obtenu <b>{{t['got']}}</b></span></div>}
+</section>
+
+<section class="panel wide">
+  <h3>⚡ Journal des communications <small class="muted">— faites une action dans l’application, elle apparaît ici</small></h3>
+  @for(e of journal();track e['id']){
+  <div class="log" [class.bad]="!e['ok']">
+    <div class="log-head"><span class="time">{{e['at']}}</span><b>{{e['label']}}</b><span [class]="'badge '+(e['ok']?'s-CONFIRMED':'s-CANCELLED')">HTTP {{e['status']}}</span><span class="muted small">{{e['ms']}} ms · {{e['method']}} {{e['url']}}</span></div>
+    <div class="flow"><span class="hop">Navigateur</span>→<span class="hop">API Gateway 8090 (JWT/Keycloak)</span>→<span class="hop">Eureka</span>→<span class="hop main">service</span></div>
+    @if(e['sync']?.length){<div class="row sync"><b>Synchrone · OpenFeign</b>@for(s of e['sync'];track s){<span class="chip">{{s}}</span>}</div>}
+    @if(e['event']&&e['ok']){<div class="row async"><b>Asynchrone · RabbitMQ</b><span class="chip">{{e['event']}}</span>→<span class="chip">vetrdv.events</span>→<span class="chip">{{e['queue']}}</span>→
+      @if(e['consumed']){<span class="chip ok">✓ consommé par Notification</span>}@else{<span class="chip wait">⏳ en attente de Notification</span>}</div>}
+  </div>}@empty{<p class="muted">Aucune action pour l’instant. Ajoutez un animal, réservez un rendez-vous ou déclarez une urgence, puis revenez ici (le journal garde les 25 dernières actions).</p>}
+</section>
+
+<section class="panel">
+  <h3>🐇 RabbitMQ · exchange <code>vetrdv.events</code></h3>
+  @if(queues();as qs){
+  <table class="tbl"><thead><tr><th>File</th><th>Consommateurs</th><th>En attente</th><th>Messages traités</th></tr></thead><tbody>
+  @for(q of qs;track q['name']){<tr [class.warn-row]="q['messages_ready']>0"><td><code>{{q['name']}}</code></td><td>{{q['consumers']}} {{q['consumers']?'(Notification)':'⚠️ aucun'}}</td><td><b>{{q['messages_ready']}}</b></td><td>{{q['message_stats']?.['deliver_get']??0}}</td></tr>}
+  </tbody></table>
+  <p class="muted small">Mis à jour toutes les 4 s. Si Notification est arrêté, « En attente » augmente puis redescend à son redémarrage.</p>
+  }@else{<p class="muted">État des files indisponible (lancez l’application avec Docker Compose).</p>}
+</section>
+
+<section class="panel">
+  <h3>🧭 Eureka · services enregistrés</h3>
+  @if(eureka();as apps){<div class="svc-grid">@for(a of apps;track a['name']){<div class="svc" [class.multi]="a['instances'].length>1"><b>{{a['name']}}</b>
+    @for(i of a['instances'];track i['id']; let n=$index){<span [class]="'badge s-'+(i['status']==='UP'?'CONFIRMED':'CANCELLED')">Instance {{n+1}} · {{i['status']}}</span>}
+    @if(a['instances'].length>1){<small>{{a['instances'].length}} instances · répartition de charge</small>}</div>}</div>}
+  @else{<p class="muted">Registre Eureka indisponible.</p>}
+</section>
+
+<section class="panel wide">
+  <h3>🗺️ Qui communique avec qui</h3>
+  <table class="tbl"><thead><tr><th>Module</th><th>Synchrone (OpenFeign via Eureka)</th><th>Asynchrone (RabbitMQ)</th></tr></thead><tbody>
+  @for(c of commMap;track c.m){<tr><td><b>{{c.m}}</b></td><td>{{c.sync}}</td><td>{{c.async}}</td></tr>}</tbody></table>
+  <p class="muted small">Test de panne : arrêtez Notification (<code>docker compose stop notification-service</code>), ajoutez un animal : l’action réussit et la file <code>notification.domain</code> passe à 1 en attente ci-dessus. Redémarrez-le : le message est consommé et la popup apparaît.</p>
+</section>
+</div>
+}
+
+@case('planning'){
+<div class="toolbar">
+  @if(admin){<select [(ngModel)]="planningVetId" name="planningVet"><option [ngValue]="null">Choisir un vétérinaire</option>@for(v of data()['vets']||[];track v['id']){<option [ngValue]="v['id']">{{label('vets',v)}}</option>}</select>}
+  <button class="outline" (click)="shiftWeek(-1)">← Semaine précédente</button><button class="outline" (click)="thisWeek()">Cette semaine</button><button class="outline" (click)="shiftWeek(1)">Semaine suivante →</button>
+</div>
+@if(!planningVet){<p>{{vet?'Créez votre fiche vétérinaire pour voir votre planning.':'Choisissez un vétérinaire.'}}</p>}@else{
+<div class="agenda">
+  <div class="corner"></div>
+  @for(d of weekDays;track d.getTime()){<div class="day" [class.today]="isToday(d)">{{dayLabel(d)}}</div>}
+  @for(h of hours;track h){
+    <div class="hour">{{h}}</div>
+    @for(d of weekDays;track d.getTime()){
+      @if(cell(d,h);as a){<div class="slot busy" [class.ok]="a['statut']==='CONFIRMED'" [class.done]="a['statut']==='DONE'" [title]="a['motif']"><b>{{animalName(a['animalId'])}}</b><span>{{person(a['ownerId'])}}</span><small>{{states[a['statut']]}}</small></div>}
+      @else{<div class="slot"></div>}
+    }
+  }
+</div>
+<p class="legend"><span class="key pending"></span>En attente <span class="key ok"></span>Confirmé <span class="key done"></span>Terminé · Horaires : lundi au vendredi, 9h à 17h.</p>}
+}
+
+@case('medical-records'){
+@if(recordView();as v){
+  @if(v.record;as rec){
+  <section class="sheet">
+    <div class="sheet-head"><div><small>VETRDV · DOSSIER MÉDICAL</small><h2>{{v.animal['nom']}}</h2>
+      <p>{{states[v.animal['espece']]||v.animal['espece']}}{{v.animal['race']?' · '+v.animal['race']:''}}{{v.animal['dateNaissance']?' · '+age(v.animal['dateNaissance']):''}}</p></div>
+      <div class="stamp">VetRDV<span>{{rec['creationDate']?'Ouvert le '+when(rec['creationDate']):'Dossier officiel'}}</span></div></div>
+    <dl class="sheet-grid">
+      <div><dt>Propriétaire</dt><dd>{{person(v.animal['ownerId'])}}</dd></div>
+      <div><dt>Date de naissance</dt><dd>{{v.animal['dateNaissance']?when(v.animal['dateNaissance']):'—'}}</dd></div>
+      <div><dt>Espèce</dt><dd>{{states[v.animal['espece']]||v.animal['espece']||'—'}}</dd></div>
+      <div><dt>Race</dt><dd>{{v.animal['race']||'—'}}</dd></div>
+    </dl>
+    <h4>Allergies</h4><p [class.warn]="rec['allergies']">{{rec['allergies']||'Aucune allergie connue.'}}</p>
+    <h4>Antécédents</h4><p>{{rec['medicalHistory']||'Aucun antécédent enregistré.'}}</p>
+    <h4>Notes du vétérinaire</h4><p>{{rec['notes']||'—'}}</p>
+    @if(!owner){
+    <h4>Consultations @if(vet){<button class="mini noprint" (click)="addEntry('consultations',rec)">＋ Ajouter</button>}</h4>
+    @for(c of related('consultations',rec);track c['id']){<div class="entry-line"><b>{{when(c['consultationDate'])}}</b> · {{c['reason']}}<span>{{c['diagnosis']?'Diagnostic : '+c['diagnosis']:''}}{{c['treatment']?' · Traitement : '+c['treatment']:''}}</span></div>}@empty{<p class="muted">Aucune consultation.</p>}
+    <h4>Vaccinations @if(vet){<button class="mini noprint" (click)="addEntry('vaccinations',rec)">＋ Ajouter</button>}</h4>
+    @for(c of related('vaccinations',rec);track c['id']){<div class="entry-line"><b>{{c['vaccineName']}}</b> · {{when(c['vaccinationDate'])}}<span>{{c['nextDueDate']?'Prochain rappel : '+when(c['nextDueDate']):''}}</span></div>}@empty{<p class="muted">Aucune vaccination.</p>}
+    <h4>Ordonnances @if(vet){<button class="mini noprint" (click)="addEntry('prescriptions',rec)">＋ Ajouter</button>}</h4>
+    @for(c of related('prescriptions',rec);track c['id']){<div class="entry-line"><b>{{c['medicationName']}}</b> · {{c['dosage']}} · {{c['frequency']}}<span>{{c['duration']?'Durée : '+c['duration']:''}}</span></div>}@empty{<p class="muted">Aucune ordonnance.</p>}}
+    <div class="sheet-actions noprint"><button class="outline" (click)="print()">Imprimer</button>
+      @if(!owner){<button class="outline" (click)="open('medical-records',rec)">Modifier le dossier</button>}</div>
+  </section>
+  }@else{
+  <article class="empty"><h3>Pas encore de dossier médical</h3><p>{{v.animal['nom']}} n’a pas encore de dossier médical.
+    {{owner?'Il sera créé par le vétérinaire lors de la première consultation.':'Vous pouvez le créer maintenant.'}}</p>
+    @if(!owner){<button (click)="createRecord(v.animal)">Créer le dossier</button>}</article>
+  }
+}@else{
+  @if(owner){<p>Choisissez un animal pour ouvrir son dossier médical.</p>
+    <div class="cards">@for(a of data()['animals']||[];track a['id']){<button class="stat" (click)="record(a['id'])">{{a['nom']}}<small>{{a['espece']}}</small></button>}@empty{<p>Ajoutez d’abord un animal.</p>}</div>}
+  @else{
+    <input class="search" type="search" placeholder="Rechercher un animal" [(ngModel)]="search">
+    <div class="cards">@for(a of data()['animals']||[];track a['id']){@if(!search||a['nom'].toLowerCase().includes(search.toLowerCase())){
+      <button class="stat" (click)="record(a['id'])">{{a['nom']}}<small>{{person(a['ownerId'])}}</small><small class="tag" [class.none]="!hasRecord(a['id'])">{{hasRecord(a['id'])?'Dossier ouvert':'Pas de dossier'}}</small></button>}}
+      @empty{<p>Aucun animal.</p>}</div>}
+}
+}
+
+@default{
+<input class="search" type="search" placeholder="Rechercher" [(ngModel)]="search">
+@for(r of rows;track r['id']){
+<article [class.urgent]="page==='emergencies'&&isActive(r)" [class.critical]="page==='emergencies'&&isActive(r)&&['HIGH','CRITICAL'].includes(r['priority'])" [class.unread]="page==='notifications'&&r['statut']!=='READ'">
+<h3>@if(page==='emergencies'&&isActive(r)){🚨 }{{label(page,r)}}
+  @if(r['statut']||r['status']){<small [class]="'badge s-'+(r['statut']||r['status'])">{{states[r['statut']||r['status']]||r['statut']||r['status']}}</small>}
+  @if(page==='users'&&r['demandeVet']&&r['role']==='OWNER'){<small class="flag">Demande vétérinaire</small>}
+</h3>
+@if(page==='notifications'){<p>{{r['contenu']}}</p>}
+<dl>@for(k of details(r);track k){<div><dt>{{labels[k]}}</dt><dd>{{show(k,r[k])}}</dd></div>}</dl>
+<fieldset [disabled]="busy()">
+@if(page==='animals'){<button (click)="record(r['id'])">Dossier médical</button>}
+@if(canCreate&&['animals','clinics','vets','templates','vaccinations','consultations','prescriptions','users'].includes(page)&&(page!=='users'||r['id']!==me)){
+<button class="outline" (click)="open(page,r)">Modifier</button>
+<button class="link" (click)="action(r,'delete')">Supprimer</button>}
+@if(page==='vets'&&vet&&r['userId']===me){<button class="outline" (click)="open('vets',r)">Changer de clinique</button>}
+@if(page==='users'&&r['demandeVet']&&r['role']==='OWNER'){<button (click)="validateVet(r)">✓ Accepter (devient vétérinaire)</button><button class="outline refuse" (click)="refuseVet(r)">✕ Refuser</button>}
+@if(page==='appointments'&&!owner){<button class="outline" (click)="record(r['animalId'])">Dossier médical</button>}
+@if(page==='appointments'&&['PENDING','CONFIRMED'].includes(r['statut'])){
+@if(!owner&&r['statut']==='PENDING'){<button (click)="action(r,'status',{statut:'CONFIRMED'})">Confirmer</button>}
+@if(vet&&r['statut']==='CONFIRMED'){<button (click)="finish(r)">Terminer la consultation</button>}
+@if(admin&&r['statut']==='CONFIRMED'){<button (click)="action(r,'status',{statut:'DONE'})">Marquer terminé</button>}
+<button class="outline" (click)="action(r,'cancel')">Annuler</button>}
+@if(page==='notifications'&&r['statut']!=='READ'){<button class="outline" (click)="action(r,'read')">Marquer comme lue</button>}
+@if(page==='emergencies'&&isActive(r)){
+  @if(vet&&r['status']==='PENDING'&&!r['vetId']){<button class="danger" (click)="takeEmergency(r)">Prendre en charge</button>}
+  @if(admin&&r['status']==='PENDING'){<button (click)="open('assign',r)">Affecter à un vétérinaire</button>}
+  @if(vet&&r['status']==='PENDING'&&!r['vetId']){<p class="muted small">En la prenant en charge, votre premier rendez-vous libre est réservé pour cet animal.</p>}
+  @if((vet&&isMine(r))||admin){
+    @if(r['status']!=='PENDING'){<button (click)="action(r,'status',{status:r['status']==='ASSIGNED'?'IN_PROGRESS':'RESOLVED'})">{{r['status']==='ASSIGNED'?'Commencer':'Résoudre'}}</button>}
+}
+  @if(owner||admin){<button class="outline" (click)="action(r,'cancel')">Annuler</button>}}
+</fieldset></article>
+}@empty{<article>Aucun résultat à afficher.</article>}
+}
+}
+</main></div>
+
+@if(mode==='finish'&&finishing){
+<div class="shade"><form class="modal" (ngSubmit)="saveFinish()">
+<h3>Compte rendu de consultation</h3>
+<p class="muted">{{animalName(finishing['animalId'])}} · {{person(finishing['ownerId'])}} · {{when(finishing['dateHeure'])}}<br>Il sera ajouté automatiquement au dossier médical (créé s’il n’existe pas).</p>
+<label>Date<input type="date" name="consultationDate" [(ngModel)]="report['consultationDate']" required></label>
+<label>Motif<input name="reason" [(ngModel)]="report['reason']" required></label>
+<label>Diagnostic<input name="diagnosis" [(ngModel)]="report['diagnosis']" required></label>
+<label>Traitement<input name="treatment" [(ngModel)]="report['treatment']"></label>
+<label>Notes<input name="notes" [(ngModel)]="report['notes']"></label>
+@if(error()){<p role="alert">{{error()}}</p>}
+<button [disabled]="busy()||!report['reason']?.trim()||!report['diagnosis']?.trim()">Enregistrer et terminer</button>
+<button type="button" class="outline" (click)="mode='';finishing=null;error.set('')">Fermer</button>
+</form></div>
+} @else if(mode==='booking'){
+<div class="shade"><form class="modal wide" (ngSubmit)="book()">
+<h3>Prendre rendez-vous</h3>
+<label>Animal<select name="animalId" [(ngModel)]="booking['animalId']" required><option [ngValue]="null">Sélectionner</option>
+  @for(a of data()['animals']||[];track a['id']){<option [ngValue]="a['id']">{{a['nom']}}</option>}</select></label>
+<label>Vétérinaire<select name="vetId" [ngModel]="booking['vetId']" (ngModelChange)="booking['vetId']=$event;loadSlots()" required><option [ngValue]="null">Sélectionner</option>
+  @for(v of data()['vets']||[];track v['id']){<option [ngValue]="v['id']">{{label('vets',v)}}</option>}</select></label>
+<label>Jour<input type="date" name="date" [min]="today" [ngModel]="booking['date']" (ngModelChange)="booking['date']=$event;loadSlots()" required></label>
+<div class="times">
+@switch(slotsState()){
+  @case('idle'){<p class="muted">Choisissez un vétérinaire et un jour pour voir les heures libres.</p>}
+  @case('loading'){<p class="muted">Recherche des heures libres…</p>}
+  @case('closed'){<p class="muted">Le cabinet est fermé ce jour-là (week-end). Choisissez un jour du lundi au vendredi.</p>}
+  @case('error'){<p role="alert">Impossible de charger les heures. Réessayez.</p>}
+  @default{@for(s of slots();track s['dateHeure']){<button type="button" class="time" [disabled]="!s['disponible']" [class.chosen]="booking['dateHeure']===s['dateHeure']" (click)="pick(s)" [title]="s['disponible']?'Disponible':'Indisponible'">{{s['heure']}}</button>}}
+}
+</div>
+@if(slotsState()==='ready'){<p class="legend"><span class="key free"></span>Libre <span class="key off"></span>Pris ou passé</p>}
+<label>Motif<input name="motif" [(ngModel)]="booking['motif']" required maxlength="255" placeholder="ex. Vaccination annuelle"></label>
+@if(error()){<p role="alert">{{error()}}</p>}
+<button [disabled]="busy()||!booking['animalId']||!booking['vetId']||!booking['dateHeure']||!booking['motif']?.trim()">Réserver {{booking['dateHeure']?'le '+when(booking['dateHeure']):''}}</button>
+<button type="button" class="outline" (click)="mode='';error.set('')">Fermer</button>
+</form></div>
+} @else if(mode){
+<div class="shade"><form class="modal" (ngSubmit)="save()" #editor="ngForm">
+<h3>{{({consultations:'Nouvelle consultation',vaccinations:'Nouveau vaccin',prescriptions:'Nouvelle ordonnance'})[mode]&&!editing['id']?({consultations:'Nouvelle consultation',vaccinations:'Nouveau vaccin',prescriptions:'Nouvelle ordonnance'})[mode]:(sectionName(mode)|| (mode==='assign'?'Affecter une urgence':'Priorité'))}}</h3>
+@if(mode==='vets'){<p class="muted">Le nom de la fiche est repris automatiquement du compte (prénom et nom).</p>}
+@for(k of visibleFields;track k){
+<label>{{labels[k]}}
+@if(options[k]||refs[k]){
+<select [(ngModel)]="form[k]" [name]="k" [required]="!['appointmentId','consultationId'].includes(k)" (ngModelChange)="k==='ownerId'?form['animalId']=null:null">
+<option [ngValue]="null">Sélectionner</option>
+@if(options[k]){@for(o of options[k];track o){<option [value]="o">{{states[o]||o}}</option>}}
+@else{@for(o of choices(k);track o['id']){<option [ngValue]="o['id']">{{label(refs[k],o)}}</option>}}
+</select>
+}@else{<input [name]="k" [(ngModel)]="form[k]" [type]="k==='dateNaissance'||k.endsWith('Date')?'date':k==='email'?'email':k==='motDePasse'?'password':'text'" [required]="!['race','allergies','medicalHistory','notes','instructions','nextDueDate','symptoms','location','appointmentId'].includes(k)&&!(k==='motDePasse'&&editing['id'])">}
+</label>}
+@if(error()){<p role="alert">{{error()}}</p>}
+<button [disabled]="busy()||editor.invalid">Enregistrer</button><button type="button" class="outline" (click)="mode='';form={};error.set('')">Fermer</button>
+</form></div>}
+
+<div class="toasts" aria-live="polite">
+@for(t of toasts();track t.id){
+<div class="toast" [class.urgent]="t.urgent" role="status">
+  <button class="toast-body" (click)="openToast(t)"><b>{{t.title}}</b><span>{{t.text}}</span></button>
+  <button class="toast-close" (click)="closeToast(t.id)" aria-label="Fermer">×</button>
+</div>}
+</div>
+}
