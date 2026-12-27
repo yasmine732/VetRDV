@@ -76,6 +76,8 @@ public class AppointmentService {
      */
     public AppointmentResponse create(AppointmentRequest request,Long authenticatedUserId) {
         if (!java.util.Objects.equals(request.ownerId(), authenticatedUserId)) throw new ForbiddenException("ownerId doit correspondre à l'utilisateur authentifié");
+        if (request.dateHeure() != null) return createParDate(request);
+        if (request.slotId() == null) throw new appointment_service.exception.BadRequestException("Choisissez une date et une heure");
         if (integrationEnabled) {
             verifierProprietaire(request.ownerId());
             verifierAnimal(request.animalId(), request.ownerId());
@@ -103,6 +105,62 @@ public class AppointmentService {
         }
     }
 
+    /** Nouveau mode : le propriétaire choisit la date et l'heure ; une heure déjà prise est refusée (409). */
+    private AppointmentResponse createParDate(AppointmentRequest request) {
+        java.time.LocalDateTime dateHeure = request.dateHeure().withSecond(0).withNano(0);
+        String erreur = Horaires.erreur(dateHeure);
+        if (erreur != null) throw new appointment_service.exception.BadRequestException(erreur);
+        if (integrationEnabled) {
+            verifierProprietaire(request.ownerId());
+            verifierAnimal(request.animalId(), request.ownerId());
+            verifierVetExiste(request.vetId());
+        }
+        if (appointmentRepository.existsByVetIdAndDateHeureAndStatutNot(request.vetId(), dateHeure, Statut.CANCELLED))
+            throw new ConflictException("Ce vétérinaire a déjà un rendez-vous à cette heure");
+
+        Appointment appointment = new Appointment();
+        appointment.setOwnerId(request.ownerId());
+        appointment.setAnimalId(request.animalId());
+        appointment.setVetId(request.vetId());
+        appointment.setDateHeure(dateHeure);
+        appointment.setMotif(request.motif().trim());
+        appointment.setStatut(Statut.PENDING);
+        appointment.setId(nextId());
+        appointment.setReservedTimeKey(cle(request.vetId(), dateHeure));
+        try {
+            return AppointmentResponse.fromEntity(appointmentRepository.insert(appointment));
+        } catch (DuplicateKeyException exception) {
+            throw new ConflictException("Ce vétérinaire a déjà un rendez-vous à cette heure");
+        }
+    }
+
+    /** Planning d'un jour : chaque tranche de 30 min, grisée si prise, passée ou week-end. */
+    public List<appointment_service.dto.TimeSlotResponse> disponibilites(Long vetId, java.time.LocalDate jour) {
+        java.util.Set<java.time.LocalDateTime> prises = appointmentRepository
+                .findByVetIdAndDateHeureBetween(vetId, jour.atStartOfDay().minusSeconds(1), jour.plusDays(1).atStartOfDay()).stream()
+                .filter(a -> a.getStatut() != Statut.CANCELLED && a.getDateHeure() != null)
+                .map(Appointment::getDateHeure).collect(java.util.stream.Collectors.toSet());
+        java.time.LocalDateTime maintenant = Horaires.maintenant();
+        return Horaires.tranches(jour).stream()
+                .map(t -> new appointment_service.dto.TimeSlotResponse(t.toLocalTime().toString(), t.toString(),
+                        t.isAfter(maintenant) && !prises.contains(t)))
+                .toList();
+    }
+
+    private static String cle(Long vetId, java.time.LocalDateTime dateHeure) { return vetId + "|" + dateHeure; }
+
+    private void verifierVetExiste(Long vetId) {
+        try {
+            if (vetClient.findVet(vetId) == null) throw new ResourceNotFoundException("Vétérinaire introuvable avec l'id " + vetId);
+        } catch (FeignException.NotFound e) {
+            throw new ResourceNotFoundException("Vétérinaire introuvable avec l'id " + vetId);
+        } catch (feign.codec.DecodeException e) {
+            throw new appointment_service.exception.BadGatewayException("Réponse illisible de Vet Service");
+        } catch (FeignException e) {
+            throw new appointment_service.exception.ServiceUnavailableException("Vet Service indisponible : impossible de vérifier le vétérinaire");
+        }
+    }
+
     public AppointmentResponse getById(Long id,String role,Long actorId) {
         Appointment appointment=findOrThrow(id);verifierLecture(appointment,role,actorId);
         return AppointmentResponse.fromEntity(appointment);
@@ -113,6 +171,10 @@ public class AppointmentService {
         return appointmentRepository.findByVetIdOrderByIdAsc(vetId).stream()
                 .map(AppointmentResponse::fromEntity)
                 .toList();
+    }
+
+    public List<AppointmentResponse> listForAdmin() {
+        return appointmentRepository.findAll().stream().map(AppointmentResponse::fromEntity).toList();
     }
 
     public List<AppointmentResponse> getByOwnerId(Long ownerId) {
@@ -169,6 +231,8 @@ public class AppointmentService {
     private AppointmentResponse applyStatus(Appointment appointment, Statut nouveauStatut) {
         appointment.setStatut(nouveauStatut);
         appointment.setReservedSlotId(nouveauStatut == Statut.CANCELLED ? null : appointment.getSlotId());
+        appointment.setReservedTimeKey(nouveauStatut == Statut.CANCELLED || appointment.getDateHeure() == null
+                ? null : cle(appointment.getVetId(), appointment.getDateHeure()));
         Appointment saved = appointmentRepository.save(appointment);
 
         if (nouveauStatut == Statut.CONFIRMED) {
@@ -176,6 +240,9 @@ public class AppointmentService {
                     saved.getId(), saved.getOwnerId(), saved.getAnimalId(), saved.getVetId(), saved.getSlotId()));
         } else if (nouveauStatut == Statut.CANCELLED) {
             eventPublisher.publishEvent(new AppointmentCancelledEvent(
+                    saved.getId(), saved.getOwnerId(), saved.getAnimalId(), saved.getVetId(), saved.getSlotId()));
+        } else if (nouveauStatut == Statut.DONE) {
+            eventPublisher.publishEvent(new appointment_service.event.AppointmentCompletedEvent(
                     saved.getId(), saved.getOwnerId(), saved.getAnimalId(), saved.getVetId(), saved.getSlotId()));
         }
 

@@ -20,6 +20,8 @@ public class Appointment {
     private Long animalId;
     private Long vetId;
     private Long slotId;
+    /** Date et heure choisies par le propriétaire (horaires fixes, tranches de 30 min). */
+    private java.time.LocalDateTime dateHeure;
     private String motif;
     private Statut statut;
 
@@ -28,7 +30,16 @@ public class Appointment {
     @Indexed(name = "uq_appointment_reserved_slot", unique = true, sparse = true)
     private Long reservedSlotId;
 
+    /** "vetId|dateHeure" tant que le rendez-vous est actif : empêche deux réservations à la même heure. */
+    @Field(write = Write.NON_NULL)
+    @Indexed(name = "uq_appointment_vet_time", unique = true, sparse = true)
+    private String reservedTimeKey;
+
     public Appointment() { }
+    public java.time.LocalDateTime getDateHeure() { return dateHeure; }
+    public void setDateHeure(java.time.LocalDateTime dateHeure) { this.dateHeure = dateHeure; }
+    public String getReservedTimeKey() { return reservedTimeKey; }
+    public void setReservedTimeKey(String reservedTimeKey) { this.reservedTimeKey = reservedTimeKey; }
 
     public Long getId() { return id; }
     public void setId(Long id) { this.id = id; }

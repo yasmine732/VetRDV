@@ -2,7 +2,6 @@ package appointment_service.controller;
 
 import appointment_service.dto.AppointmentRequest;
 import appointment_service.dto.AppointmentResponse;
-import appointment_service.dto.ErrorResponse;
 import appointment_service.dto.StatusUpdateRequest;
 import appointment_service.service.AppointmentService;
 import io.swagger.v3.oas.annotations.Operation;
@@ -47,8 +46,8 @@ public class AppointmentController {
              "motif": "Vaccination annuelle", "statut": "PENDING"}""";
 
     private static final String EXAMPLE_404 = """
-            {"timestamp": "2026-11-28T10:15:30", "status": 404, "error": "Not Found",
-             "message": "Rendez-vous introuvable avec l'id 99", "path": "/appointments/99", "details": null}""";
+            {"timestamp": "2026-11-28T10:15:30", "status": 404, "title": "Not Found",
+             "detail": "Rendez-vous introuvable avec l'id 99", "instance": "/appointments/99", "errors": null}""";
 
     private final AppointmentService appointmentService;
 
@@ -69,22 +68,32 @@ public class AppointmentController {
                     content = @Content(schema = @Schema(implementation = AppointmentResponse.class),
                             examples = @ExampleObject(value = EXAMPLE_APPOINTMENT))),
             @ApiResponse(responseCode = "400", description = "Données invalides",
-                    content = @Content(schema = @Schema(implementation = ErrorResponse.class),
+                    content = @Content(schema = @Schema(implementation = org.springframework.http.ProblemDetail.class),
                             examples = @ExampleObject(value = """
-                                    {"timestamp": "2026-11-28T10:15:30", "status": 400, "error": "Bad Request",
-                                     "message": "Données invalides", "path": "/appointments",
-                                     "details": {"vetId": "vetId est obligatoire", "motif": "motif est obligatoire"}}"""))),
+                                    {"timestamp": "2026-11-28T10:15:30", "status": 400, "title": "Bad Request",
+                                     "detail": "Données invalides", "instance": "/appointments",
+                                     "errors": {"vetId": "vetId est obligatoire", "motif": "motif est obligatoire"}}"""))),
             @ApiResponse(responseCode = "409", description = "Créneau déjà réservé",
-                    content = @Content(schema = @Schema(implementation = ErrorResponse.class),
+                    content = @Content(schema = @Schema(implementation = org.springframework.http.ProblemDetail.class),
                             examples = @ExampleObject(value = """
-                                    {"timestamp": "2026-11-28T10:15:30", "status": 409, "error": "Conflict",
-                                     "message": "Le créneau 10 est déjà réservé", "path": "/appointments", "details": null}""")))
+                                    {"timestamp": "2026-11-28T10:15:30", "status": 409, "title": "Conflict",
+                                     "detail": "Le créneau 10 est déjà réservé", "instance": "/appointments", "errors": null}""")))
     })
     public ResponseEntity<AppointmentResponse> create(@Valid @RequestBody AppointmentRequest request,@RequestHeader("X-User-Id") Long actorId) {
         AppointmentResponse created = appointmentService.create(request,actorId);
         URI location = ServletUriComponentsBuilder.fromCurrentRequest()
                 .path("/{id}").buildAndExpand(created.id()).toUri();
         return ResponseEntity.created(location).body(created);
+    }
+
+    // ---------- Disponibilités d'un vétérinaire pour un jour ----------
+    @GetMapping("/availability")
+    @Operation(summary = "Heures disponibles d'un vétérinaire",
+            description = "Lundi-vendredi, 9h-17h, tranches de 30 min. disponible=false si l'heure est prise ou passée.")
+    public List<appointment_service.dto.TimeSlotResponse> availability(
+            @RequestParam @Positive(message = "vetId doit être un nombre positif") Long vetId,
+            @RequestParam @org.springframework.format.annotation.DateTimeFormat(iso = org.springframework.format.annotation.DateTimeFormat.ISO.DATE) java.time.LocalDate date) {
+        return appointmentService.disponibilites(vetId, date);
     }
 
     // ---------- B. Consulter un rendez-vous ----------
@@ -95,9 +104,9 @@ public class AppointmentController {
                     content = @Content(schema = @Schema(implementation = AppointmentResponse.class),
                             examples = @ExampleObject(value = EXAMPLE_APPOINTMENT))),
             @ApiResponse(responseCode = "400", description = "Id invalide (non numérique ou négatif)",
-                    content = @Content(schema = @Schema(implementation = ErrorResponse.class))),
+                    content = @Content(schema = @Schema(implementation = org.springframework.http.ProblemDetail.class))),
             @ApiResponse(responseCode = "404", description = "Rendez-vous introuvable",
-                    content = @Content(schema = @Schema(implementation = ErrorResponse.class),
+                    content = @Content(schema = @Schema(implementation = org.springframework.http.ProblemDetail.class),
                             examples = @ExampleObject(value = EXAMPLE_404)))
     })
     public AppointmentResponse getById(
@@ -116,7 +125,7 @@ public class AppointmentController {
                     content = @Content(array = @ArraySchema(schema = @Schema(implementation = AppointmentResponse.class)),
                             examples = @ExampleObject(value = "[" + EXAMPLE_APPOINTMENT + "]"))),
             @ApiResponse(responseCode = "400", description = "vetId absent ou invalide",
-                    content = @Content(schema = @Schema(implementation = ErrorResponse.class)))
+                    content = @Content(schema = @Schema(implementation = org.springframework.http.ProblemDetail.class)))
     })
     public List<AppointmentResponse> getByVetId(
             @Parameter(description = "Identifiant du vétérinaire", example = "2", required = true)
@@ -124,7 +133,7 @@ public class AppointmentController {
             @RequestParam(required=false) @Positive(message = "ownerId doit être un nombre positif") Long ownerId,
             @RequestHeader("X-User-Id") Long actorId,@RequestHeader("X-User-Role") String role) {
         if("OWNER".equals(role))return appointmentService.getByOwnerId(actorId);
-        if("ADMIN".equals(role)){if(ownerId!=null)return appointmentService.getByOwnerId(ownerId);if(vetId!=null)return appointmentService.getByVetId(vetId,actorId,role);}
+        if("ADMIN".equals(role)){if(ownerId==null && vetId==null)return appointmentService.listForAdmin();if(ownerId!=null)return appointmentService.getByOwnerId(ownerId);if(vetId!=null)return appointmentService.getByVetId(vetId,actorId,role);}
         if("VET".equals(role)){if(vetId==null)throw new appointment_service.exception.ForbiddenException("vetId requis");return appointmentService.getByVetId(vetId,actorId,role);}
         throw new appointment_service.exception.ForbiddenException("vetId ou ownerId requis");
     }
@@ -141,13 +150,13 @@ public class AppointmentController {
                                     {"id": 1, "ownerId": 1, "animalId": 3, "vetId": 2, "slotId": 10,
                                      "motif": "Vaccination annuelle", "statut": "CANCELLED"}"""))),
             @ApiResponse(responseCode = "404", description = "Rendez-vous introuvable",
-                    content = @Content(schema = @Schema(implementation = ErrorResponse.class),
+                    content = @Content(schema = @Schema(implementation = org.springframework.http.ProblemDetail.class),
                             examples = @ExampleObject(value = EXAMPLE_404))),
             @ApiResponse(responseCode = "409", description = "Déjà annulé ou déjà terminé",
-                    content = @Content(schema = @Schema(implementation = ErrorResponse.class),
+                    content = @Content(schema = @Schema(implementation = org.springframework.http.ProblemDetail.class),
                             examples = @ExampleObject(value = """
-                                    {"timestamp": "2026-11-28T10:15:30", "status": 409, "error": "Conflict",
-                                     "message": "Le rendez-vous 1 est déjà annulé", "path": "/appointments/1/cancel", "details": null}""")))
+                                    {"timestamp": "2026-11-28T10:15:30", "status": 409, "title": "Conflict",
+                                     "detail": "Le rendez-vous 1 est déjà annulé", "instance": "/appointments/1/cancel", "errors": null}""")))
     })
     public AppointmentResponse cancel(
             @Parameter(description = "Identifiant du rendez-vous", example = "1")
@@ -174,22 +183,22 @@ public class AppointmentController {
                                     {"id": 1, "ownerId": 1, "animalId": 3, "vetId": 2, "slotId": 10,
                                      "motif": "Vaccination annuelle", "statut": "CONFIRMED"}"""))),
             @ApiResponse(responseCode = "400", description = "Statut absent ou inconnu",
-                    content = @Content(schema = @Schema(implementation = ErrorResponse.class))),
+                    content = @Content(schema = @Schema(implementation = org.springframework.http.ProblemDetail.class))),
             @ApiResponse(responseCode = "403", description = "Rôle non autorisé pour ce changement",
-                    content = @Content(schema = @Schema(implementation = ErrorResponse.class),
+                    content = @Content(schema = @Schema(implementation = org.springframework.http.ProblemDetail.class),
                             examples = @ExampleObject(value = """
-                                    {"timestamp": "2026-11-28T10:15:30", "status": 403, "error": "Forbidden",
-                                     "message": "Un propriétaire (OWNER) peut seulement annuler un rendez-vous",
-                                     "path": "/appointments/1/status", "details": null}"""))),
+                                    {"timestamp": "2026-11-28T10:15:30", "status": 403, "title": "Forbidden",
+                                     "detail": "Un propriétaire (OWNER) peut seulement annuler un rendez-vous",
+                                     "instance": "/appointments/1/status", "errors": null}"""))),
             @ApiResponse(responseCode = "404", description = "Rendez-vous introuvable",
-                    content = @Content(schema = @Schema(implementation = ErrorResponse.class),
+                    content = @Content(schema = @Schema(implementation = org.springframework.http.ProblemDetail.class),
                             examples = @ExampleObject(value = EXAMPLE_404))),
             @ApiResponse(responseCode = "409", description = "Transition de statut interdite",
-                    content = @Content(schema = @Schema(implementation = ErrorResponse.class),
+                    content = @Content(schema = @Schema(implementation = org.springframework.http.ProblemDetail.class),
                             examples = @ExampleObject(value = """
-                                    {"timestamp": "2026-11-28T10:15:30", "status": 409, "error": "Conflict",
-                                     "message": "Impossible de modifier le rendez-vous 1 : le statut CANCELLED est final",
-                                     "path": "/appointments/1/status", "details": null}""")))
+                                    {"timestamp": "2026-11-28T10:15:30", "status": 409, "title": "Conflict",
+                                     "detail": "Impossible de modifier le rendez-vous 1 : le statut CANCELLED est final",
+                                     "instance": "/appointments/1/status", "errors": null}""")))
     })
     public AppointmentResponse updateStatus(
             @Parameter(description = "Identifiant du rendez-vous", example = "1")

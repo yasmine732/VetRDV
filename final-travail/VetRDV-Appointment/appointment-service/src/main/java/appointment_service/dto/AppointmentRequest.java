@@ -28,10 +28,12 @@ public record AppointmentRequest(
         @Positive(message = "vetId doit être un nombre positif")
         Long vetId,
 
-        @Schema(description = "Identifiant du créneau (Vet Service)", example = "10")
-        @NotNull(message = "slotId est obligatoire")
+        @Schema(description = "Ancien mode : identifiant d'un créneau du Vet Service (facultatif si dateHeure est fourni)", example = "10")
         @Positive(message = "slotId doit être un nombre positif")
         Long slotId,
+
+        @Schema(description = "Date et heure choisies (lundi-vendredi, 9h-17h, toutes les 30 min)", example = "2027-01-04T09:30:00")
+        java.time.LocalDateTime dateHeure,
 
         @Schema(description = "Motif de la consultation", example = "Vaccination annuelle")
         @NotBlank(message = "motif est obligatoire")

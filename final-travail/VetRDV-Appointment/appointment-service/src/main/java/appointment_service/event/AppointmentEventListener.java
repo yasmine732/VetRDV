@@ -34,5 +34,11 @@ public class AppointmentEventListener {
         log.info("AppointmentCancelled : {}", event);
         publish(new AppointmentEventMessage(event.appointmentId(),event.ownerId(),event.animalId(),event.vetId(),event.slotId(),"CANCELLED"),"appointment.cancelled");
     }
+    @EventListener
+    public void onCompleted(AppointmentCompletedEvent event) {
+        log.info("AppointmentCompleted : {}", event);
+        publish(new AppointmentEventMessage(event.appointmentId(),event.ownerId(),event.animalId(),event.vetId(),event.slotId(),"COMPLETED"),"appointment.completed");
+    }
+
     private void publish(AppointmentEventMessage event,String key){try{rabbit.convertAndSend(exchange,key,event);}catch(RuntimeException e){log.warn("RabbitMQ indisponible; événement {} du rendez-vous {} non publié",event.eventType(),event.appointmentId());}}
 }
