@@ -37,7 +37,7 @@ public class EmergencyNotificationListener {
         notification.setUserId(event.ownerId());
         notification.setTypeNotif(type);
         notification.setCanal("IN_APP");
-        notification.setContenu("Urgence #" + event.emergencyId() + " : " + event.description());
+        notification.setContenu("Urgence : " + event.description());
         notification.setStatut("PENDING");
         notification.setCreatedAt(LocalDateTime.now());
         notifications.save(notification);
@@ -50,10 +50,17 @@ public class EmergencyNotificationListener {
         TypeNotif type=switch(event.eventType()){
             case "CONFIRMED"->TypeNotif.CONFIRMATION;
             case "CANCELLED"->TypeNotif.ANNULATION;
-            default->throw new IllegalArgumentException("Événement de rendez-vous inconnu: "+event.eventType());
+            case "COMPLETED"->TypeNotif.FIN_CONSULTATION;
+            default->TypeNotif.INFORMATION;
+        };
+        String contenu=switch(type){
+            case CONFIRMATION->"Votre rendez-vous est confirmé par le vétérinaire. À bientôt !";
+            case ANNULATION->"Votre rendez-vous a été annulé.";
+            case FIN_CONSULTATION->"Au revoir ! Nous espérons que la consultation de votre animal s'est bien passée. Prenez soin de lui, et à bientôt sur VetRDV.";
+            default->"Mise à jour de votre rendez-vous.";
         };
         Notification notification=new Notification();notification.setUserId(event.ownerId());notification.setTypeNotif(type);
-        notification.setCanal("IN_APP");notification.setContenu("Rendez-vous #"+event.appointmentId()+" : "+type.name());
+        notification.setCanal("IN_APP");notification.setContenu(contenu);
         notification.setStatut("PENDING");notification.setCreatedAt(LocalDateTime.now());notifications.save(notification);
         log.info("Notification persistée pour rendez-vous {} ({})",event.appointmentId(),type);
     }

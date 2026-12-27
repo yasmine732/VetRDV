@@ -43,6 +43,9 @@ public class EmergencyService {
     }
     public List<Emergency> findAll(Long ownerId,Long vetId,EmergencyStatus status,EmergencyPriority priority,Long actorId,String actorRole){
         if("OWNER".equals(actorRole)) ownerId=actorId;
+        // Tous les vétérinaires voient les urgences en attente non affectées, pour pouvoir les prendre en charge.
+        if("VET".equals(actorRole)&&vetId==null&&status==EmergencyStatus.PENDING)
+            return repository.findAll().stream().filter(e->e.getStatus()==EmergencyStatus.PENDING&&e.getVetId()==null).toList();
         if("VET".equals(actorRole)) {
             if(vetId==null)throw new ResponseStatusException(HttpStatus.BAD_REQUEST,"vetId est requis pour un vétérinaire");
             var vet=remote(()->vets.findVet(vetId),"Vet Service");
@@ -70,8 +73,22 @@ public class EmergencyService {
         var vet=remote(()->vets.findVet(vetId),"Vet Service");if(vet==null)throw new ResponseStatusException(HttpStatus.NOT_FOUND,"Vétérinaire introuvable");
         var vetUser=user(vet.userId());if(!"VET".equals(vetUser.role())||!active(vetUser.statut()))throw new ResponseStatusException(HttpStatus.FORBIDDEN,"Compte vétérinaire inactif ou rôle incorrect");
         if(slotId!=null){var slots=remote(()->vets.findSlots(vetId),"Vet Service");var slot=slots.stream().filter(s->slotId.equals(s.id())).findFirst().orElseThrow(()->conflict("Créneau introuvable pour ce vétérinaire"));if(slot.statut()!=null&&!"LIBRE".equalsIgnoreCase(slot.statut()))throw conflict("Créneau indisponible");
-            try{var appointment=appointments.create(new AppointmentClient.AppointmentRequest(e.getOwnerId(),e.getAnimalId(),vetId,slotId,"Urgence vétérinaire #"+e.getId()),e.getOwnerId(),"OWNER");e.setAppointmentId(appointment.id());}catch(RuntimeException failure){throw new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE,"Impossible de réserver le créneau; urgence conservée sans affectation",failure);}}
-        e.setVetId(vetId);e.setStatus(EmergencyStatus.ASSIGNED);e.setAssignedAt(LocalDateTime.now());Emergency saved=repository.save(e);publish(saved,"ASSIGNED");return saved;
+            try{var appointment=appointments.create(new AppointmentClient.AppointmentRequest(e.getOwnerId(),e.getAnimalId(),vetId,slotId,null,"Urgence vétérinaire"),e.getOwnerId(),"OWNER");e.setAppointmentId(appointment.id());}catch(RuntimeException failure){throw new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE,"Impossible de réserver le créneau; urgence conservée sans affectation",failure);}}
+        String message="prise en charge par "+vet.nom();
+        if(slotId==null){
+            // Le vétérinaire qui prend l'urgence donne automatiquement son premier rendez-vous libre.
+            String dateHeure=premiereHeureLibre(vetId);
+            if(dateHeure==null)throw conflict("Aucune heure libre dans les 14 prochains jours pour ce vétérinaire");
+            String motif=("Urgence : "+e.getDescription());if(motif.length()>255)motif=motif.substring(0,255);
+            try{
+                var appointment=appointments.create(new AppointmentClient.AppointmentRequest(e.getOwnerId(),e.getAnimalId(),vetId,null,dateHeure,motif),e.getOwnerId(),"OWNER");
+                e.setAppointmentId(appointment.id());
+                try{appointments.status(appointment.id(),java.util.Map.of("statut","CONFIRMED"),vet.userId(),"VET");}catch(RuntimeException ignored){log.warn("Rendez-vous d'urgence {} créé mais non confirmé",appointment.id());}
+            }catch(ResponseStatusException ex){throw ex;}catch(RuntimeException failure){throw new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE,"Impossible de réserver le rendez-vous d'urgence; urgence conservée sans affectation",failure);}
+            var quand=java.time.LocalDateTime.parse(dateHeure);
+            message+=" — rendez-vous le "+quand.format(java.time.format.DateTimeFormatter.ofPattern("dd/MM 'à' HH:mm"));
+        }
+        e.setVetId(vetId);e.setStatus(EmergencyStatus.ASSIGNED);e.setAssignedAt(LocalDateTime.now());Emergency saved=repository.save(e);publish(saved,"ASSIGNED",message);return saved;
     }
     public Emergency status(Long id,EmergencyStatus status){Emergency e=get(id);boolean allowed=switch(e.getStatus()){
         case PENDING->status==EmergencyStatus.CANCELLED;case ASSIGNED->status==EmergencyStatus.IN_PROGRESS||status==EmergencyStatus.CANCELLED;
@@ -91,6 +108,18 @@ public class EmergencyService {
     public void assertVetOrAdmin(Emergency e,Long actorId,String role){if("ADMIN".equals(role))return;if(!"VET".equals(role)||e.getVetId()==null)throw new ResponseStatusException(HttpStatus.FORBIDDEN,"Vétérinaire affecté ou administrateur requis");var vet=remote(()->vets.findVet(e.getVetId()),"Vet Service");if(vet==null||!java.util.Objects.equals(vet.userId(),actorId))throw new ResponseStatusException(HttpStatus.FORBIDDEN,"Cette urgence est affectée à un autre vétérinaire");}
     private UserClient.UserDto user(Long id){return remote(()->users.findById(id,internalKey),"User Service");}
     private boolean active(String status){return status==null||"ACTIVE".equalsIgnoreCase(status)||"ACTIF".equalsIgnoreCase(status);}
+    /** Premier créneau libre du vétérinaire, à partir de maintenant, sur 14 jours (null si aucun). */
+    private String premiereHeureLibre(Long vetId){
+        var jour=java.time.LocalDate.now(java.time.ZoneId.of("Africa/Tunis"));
+        for(int i=0;i<14;i++,jour=jour.plusDays(1)){
+            final String date=jour.toString();
+            List<AppointmentClient.TimeSlotDto> heures=remote(()->appointments.availability(vetId,date),"Appointment Service");
+            if(heures==null)continue;
+            for(var h:heures)if(h.disponible())return h.dateHeure();
+        }
+        return null;
+    }
+    private void publish(Emergency e,String type,String texte){try{rabbit.convertAndSend(exchange,"emergency."+type.toLowerCase(),new EmergencyEvent(e.getId(),e.getOwnerId(),type,texte));}catch(RuntimeException ex){log.warn("RabbitMQ indisponible; événement {} de l'urgence {} non publié",type,e.getId());}}
     private void publish(Emergency e,String type){try{rabbit.convertAndSend(exchange,"emergency."+type.toLowerCase(),new EmergencyEvent(e.getId(),e.getOwnerId(),type,e.getDescription()));}catch(RuntimeException ex){log.warn("RabbitMQ indisponible; événement {} de l'urgence {} non publié",type,e.getId());}}
     private <T>T remote(java.util.concurrent.Callable<T> call,String service){try{return call.call();}catch(FeignException.NotFound ex){return null;}catch(feign.codec.DecodeException ex){throw new ResponseStatusException(HttpStatus.BAD_GATEWAY,service+" a renvoyé une réponse illisible",ex);}catch(Exception ex){throw new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE,service+" indisponible",ex);}}
     private ResponseStatusException conflict(String message){return new ResponseStatusException(HttpStatus.CONFLICT,message);}

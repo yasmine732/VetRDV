@@ -33,4 +33,11 @@ public class RabbitMqConfig {
             @Value("${vetrdv.rabbitmq.appointment-routing-key:appointment.#}") String key) {
         return BindingBuilder.bind(appointmentNotificationQueue).to(vetRdvEventsExchange).with(key);
     }
+
+    // File commune aux evenements de User, Animal, Vet et MedicalRecord
+    @Bean Queue domainNotificationQueue(@Value("${vetrdv.rabbitmq.domain-queue:notification.domain}") String name) { return new Queue(name, true); }
+    @Bean Binding userEventsBinding(Queue domainNotificationQueue, TopicExchange vetRdvEventsExchange) { return BindingBuilder.bind(domainNotificationQueue).to(vetRdvEventsExchange).with("user.#"); }
+    @Bean Binding animalEventsBinding(Queue domainNotificationQueue, TopicExchange vetRdvEventsExchange) { return BindingBuilder.bind(domainNotificationQueue).to(vetRdvEventsExchange).with("animal.#"); }
+    @Bean Binding vetEventsBinding(Queue domainNotificationQueue, TopicExchange vetRdvEventsExchange) { return BindingBuilder.bind(domainNotificationQueue).to(vetRdvEventsExchange).with("vet.#"); }
+    @Bean Binding medicalEventsBinding(Queue domainNotificationQueue, TopicExchange vetRdvEventsExchange) { return BindingBuilder.bind(domainNotificationQueue).to(vetRdvEventsExchange).with("medical.#"); }
 }
