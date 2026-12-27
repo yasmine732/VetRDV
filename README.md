@@ -4,7 +4,7 @@ Microservice Spring Boot pour gerer les cliniques, les veterinaires et leurs cre
 
 ## Demarrage
 
-1. Importer `database/vet_db_mysql.sql` dans phpMyAdmin.
+1. Importer `Backend/database/vet_db_mysql.sql` dans phpMyAdmin.
 2. Demarrer Eureka depuis le dossier `eureka-server`.
 3. Demarrer ce service avec `mvnw.cmd spring-boot:run`.
 4. Demarrer le gateway depuis le dossier `gateway`.
@@ -20,7 +20,7 @@ $env:DB_PASSWORD="votre_mot_de_passe"
 L'import peut aussi etre fait avec le client MySQL :
 
 ```powershell
-& "C:\Program Files\MySQL\MySQL Server 8.0\bin\mysql.exe" -u root -p -e "SOURCE C:/chemin/vers/database/vet_db_mysql.sql;"
+& "C:\Program Files\MySQL\MySQL Server 8.0\bin\mysql.exe" -u root -p -e "SOURCE C:/chemin/vers/Backend/database/vet_db_mysql.sql;"
 ```
 
 Le service utilise le port `8083`, la base MySQL `vet_db` et s'enregistre dans Eureka sous le nom `VETSERVICE`.
